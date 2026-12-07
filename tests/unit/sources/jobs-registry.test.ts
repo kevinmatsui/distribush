@@ -35,5 +35,8 @@ describe("describeSourceConfig", () => {
     expect(describeSourceConfig("reddit_api", { keywords: ["invoice"] })).toBe('Search "invoice" in all of Reddit');
     expect(describeSourceConfig("youtube_api", { queries: ["a b"], shortsOnly: true, order: "date" })).toBe('Search "a b" (short videos, by date)');
     expect(describeSourceConfig("csv_import", { rows: 7, validRows: 4 })).toBe("Imported file: 4 of 7 row(s) valid");
+    expect(describeSourceConfig("csv_import", { kind: "reviews", subject: "Fakeflow", rows: 7, validRows: 5 })).toBe(
+      "Imported reviews about Fakeflow: 5 of 7 row(s) valid",
+    );
   });
 });

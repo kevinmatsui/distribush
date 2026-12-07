@@ -20,6 +20,8 @@ describe("pg-boss roles", () => {
       ["system.heartbeat", "standard"],
       ["sources.fetch", "stately"],
       ["sources.import", "standard"],
+      ["complaints.import-reviews", "standard"],
+      ["complaints.mine", "stately"],
     ]);
   });
 });

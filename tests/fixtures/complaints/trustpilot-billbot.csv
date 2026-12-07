@@ -1,0 +1,4 @@
+Review Id,Review Created (UTC),Review Title,Review Content,Review Stars,Consumer Name,Review URL
+tp-fake-0001,2026-11-01T09:00:00Z,Overpriced,They doubled the price overnight! Cancelling.,1,Fake Person A,https://www.trustpilot.com/reviews/fake0000000000000001
+tp-fake-0002,2026-11-02T09:00:00Z,Confusing,The dashboard is confusing and cluttered.,2,Fake Person B,
+tp-fake-0003,2026-11-03T09:00:00Z,Great,Fast and simple.,5,Fake Person C,
