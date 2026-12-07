@@ -254,6 +254,17 @@ export const accounts = pgTable(
 
 // ---------- sources and signals ----------
 
+export type SourceLastRun = {
+  status: "queued" | "running" | "ok" | "error";
+  at: string;
+  inserted?: number;
+  updated?: number;
+  skipped?: number;
+  requests?: number;
+  warnings?: string[];
+  error?: string;
+};
+
 export const sources = pgTable(
   "sources",
   {
@@ -265,6 +276,8 @@ export const sources = pgTable(
     config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
     enabled: boolean("enabled").notNull().default(true),
     lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    /** Outcome of the latest ingestion job (status, counts, a safe error message). Never secrets. */
+    lastRun: jsonb("last_run").$type<SourceLastRun>(),
     createdAt: createdAt(),
   },
   (t) => [index("sources_workspace_idx").on(t.workspaceId)],

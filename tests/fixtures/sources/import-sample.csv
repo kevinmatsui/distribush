@@ -1,0 +1,9 @@
+Platform,Post URL,Caption,Views,Likes,Shares,Posted At,Creator
+TikTok,https://www.tiktok.com/@fakecreator/video/7000000000000000001?utm_source=copy,"POV: you sent the invoice 60 days ago, and ""it is processing""",1.2M,"84,000",1200,2026-11-01T10:00:00Z,@fakecreator
+instagram,https://www.instagram.com/reel/FAKEreel01/,"Slideshow: 5 signs a client won't pay
+(multi-line caption)",48000,3100,210,2026-11-03,@fakestudio
+YouTube Shorts,https://www.youtube.com/shorts/FAKEshort1,Green screen reacting to a late fee email,9100,640,,1762300800,
+Myspace,https://example.com/post/1,Unknown platform row,10,1,0,2026-11-04,
+tiktok,not a url,Bad URL row,10,1,0,2026-11-04,
+tiktok,https://www.tiktok.com/@fakecreator/video/7000000000000000001#comments,Duplicate of row 1 (updated),1300000,85000,1300,2026-11-01T10:00:00Z,@fakecreator
+tiktok,https://www.tiktok.com/@fakecreator/video/7000000000000000002,Bad views row,lots,1,0,2026-11-04,

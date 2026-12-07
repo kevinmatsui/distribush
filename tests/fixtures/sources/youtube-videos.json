@@ -1,0 +1,30 @@
+{
+  "kind": "youtube#videoListResponse",
+  "etag": "fixture-etag",
+  "items": [
+    {
+      "kind": "youtube#video",
+      "id": "FAKEvid0001",
+      "snippet": {
+        "publishedAt": "2026-11-20T15:00:00Z",
+        "channelId": "UCfakeA",
+        "title": "POV: your client says the invoice is \"in the mail\"",
+        "description": "A 30 second skit about chasing payments.",
+        "channelTitle": "Fake Freelance Comedy"
+      },
+      "statistics": { "viewCount": "48210", "likeCount": "3120", "favoriteCount": "0", "commentCount": "211" }
+    },
+    {
+      "kind": "youtube#video",
+      "id": "FAKEvid0002",
+      "snippet": {
+        "publishedAt": "2026-11-28T09:30:00Z",
+        "channelId": "UCfakeB",
+        "title": "3 invoicing mistakes I made in year one",
+        "description": "",
+        "channelTitle": "Fake Studio Notes"
+      },
+      "statistics": { "viewCount": "1022", "favoriteCount": "0", "commentCount": "4" }
+    }
+  ]
+}

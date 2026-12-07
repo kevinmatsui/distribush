@@ -61,9 +61,14 @@ export default async function SettingsPage() {
         title={item.label}
         description={`${s.workspace.name}: workspace, brand, products and owned accounts.`}
         actions={
-          <Button asChild variant="outline" size="sm">
-            <Link href="/settings/new">New workspace</Link>
-          </Button>
+          <>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/settings/sources">Sources and imports</Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/settings/new">New workspace</Link>
+            </Button>
+          </>
         }
       />
       {!canEdit ? (

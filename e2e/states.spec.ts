@@ -36,3 +36,16 @@ test("slow page streams the loading skeleton first", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Slow page loaded" })).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole("status", { name: "Loading" })).toHaveCount(0);
 });
+
+// Regression for patches/next@15.5.29.patch: unpatched React drops a ping that arrives synchronously
+// during a transition render, so server action results (e.g. "Create workspace" redirecting to
+// /settings) intermittently never committed. This reproduces the trigger deterministically.
+test("a transition that suspends on a synchronously resolving thenable still commits", async ({ page }) => {
+  await page.goto("/e2e-test/sync-ping");
+  await expect(page.getByTestId("sync-ping-step")).toHaveText("Step 0");
+  for (const step of [1, 2, 3]) {
+    await page.getByRole("button", { name: "Next step" }).click();
+    await expect(page.getByTestId("sync-ping-step")).toHaveText(`Step ${step}`);
+    await expect(page.getByText("Idle")).toBeVisible();
+  }
+});

@@ -1,32 +1,71 @@
 import PgBoss from "pg-boss";
 import { serverEnv } from "@/lib/env";
-import { jobNames, jobs, type JobName, type JobPayload } from "./registry";
+import { jobNames, jobs, queuePolicy, type JobName, type JobPayload } from "./registry";
 
-let boss: PgBoss | undefined;
+/**
+ * Two kinds of pg-boss instance:
+ * - "worker" (worker/index.ts, test helpers): runs maintenance (expiry, retries, archiving) and schedules.
+ * - "producer" (the Next.js server, via enqueue()): only sends jobs. No supervision or schedule timers in the
+ *   web process, and a small connection pool. Started lazily on the first enqueue.
+ * Both create every registered queue with its policy (idempotent).
+ */
+export type BossRole = "worker" | "producer";
 
-export async function getBoss(): Promise<PgBoss> {
-  if (!boss) {
-    const instance = new PgBoss({ connectionString: serverEnv().DATABASE_URL, schema: "pgboss" });
-    instance.on("error", (err) => console.error("[pg-boss]", err.message));
-    await instance.start();
-    for (const name of jobNames) {
-      await instance.createQueue(name);
-    }
-    boss = instance;
-  }
-  return boss;
+export function bossOptions(role: BossRole, connectionString: string): PgBoss.ConstructorOptions {
+  const base = { connectionString, schema: "pgboss" };
+  return role === "worker" ? base : { ...base, supervise: false, schedule: false, max: 2 };
 }
 
-/** Enqueue a job after validating its payload against the registry schema. */
+const instances: Partial<Record<BossRole, Promise<PgBoss>>> = {};
+
+/** Create each registered queue with its policy, and fix the policy of a queue created before it was set. */
+export async function ensureQueues(boss: PgBoss) {
+  for (const name of jobNames) {
+    const policy = queuePolicy(name);
+    await boss.createQueue(name, { name, policy });
+    const existing = await boss.getQueue(name);
+    if (existing && existing.policy !== policy) await boss.updateQueue(name, { name, policy });
+  }
+}
+
+async function startBoss(role: BossRole): Promise<PgBoss> {
+  const instance = new PgBoss(bossOptions(role, serverEnv().DATABASE_URL));
+  instance.on("error", (err) => console.error(`[pg-boss:${role}]`, err.message));
+  await instance.start();
+  await ensureQueues(instance);
+  return instance;
+}
+
+function bossFor(role: BossRole): Promise<PgBoss> {
+  // Cache the promise, not the instance, so concurrent first calls share one start().
+  let p = instances[role];
+  if (!p) {
+    p = startBoss(role);
+    p.catch(() => {
+      if (instances[role] === p) delete instances[role];
+    });
+    instances[role] = p;
+  }
+  return p;
+}
+
+/** The full instance for the worker process (and test helpers that act as the worker). */
+export function getBoss(): Promise<PgBoss> {
+  return bossFor("worker");
+}
+
+/** Enqueue a job after validating its payload against the registry schema. Send-only; safe in the web process. */
 export async function enqueue<N extends JobName>(name: N, payload: JobPayload<N>, options?: PgBoss.SendOptions) {
   const data = jobs[name].schema.parse(payload) as object;
-  const b = await getBoss();
+  const b = await bossFor("producer");
   return options ? b.send(name, data, options) : b.send(name, data);
 }
 
 export async function stopBoss() {
-  if (boss) {
-    await boss.stop({ graceful: true });
-    boss = undefined;
+  const running = Object.entries(instances) as [BossRole, Promise<PgBoss>][];
+  for (const [role] of running) delete instances[role];
+  for (const [, p] of running) {
+    const b = await p.catch(() => undefined);
+    await b?.stop({ graceful: true });
   }
 }

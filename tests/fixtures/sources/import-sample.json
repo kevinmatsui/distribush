@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "network": "Trustpilot",
+      "link": "https://www.trustpilot.com/reviews/fake-review-0001",
+      "review": "Support never answered and reminders went out twice.",
+      "stats": { "likes": 3 },
+      "date": "2026-10-12",
+      "reviewer": "Fake Reviewer A"
+    },
+    {
+      "network": "g2",
+      "link": "https://www.g2.com/products/fake-invoicer/reviews/fake-review-0002",
+      "review": "Setup took 5 minutes. Wish it had multi-currency.",
+      "stats": { "likes": 11 },
+      "date": "2026-10-20",
+      "reviewer": "Fake Reviewer B"
+    }
+  ]
+}
