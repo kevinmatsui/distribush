@@ -8,6 +8,8 @@ loadEnvConfig(process.cwd());
 
 export default defineConfig({
   plugins: [tsconfigPaths()],
+  // tsconfig has jsx: "preserve" (Next compiles JSX); tests render components, so use the automatic runtime.
+  esbuild: { jsx: "automatic" },
   resolve: {
     // Tests run server code directly; the "server-only" marker would otherwise throw.
     alias: { "server-only": path.resolve(__dirname, "tests/stubs/server-only.ts") },

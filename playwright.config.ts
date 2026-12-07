@@ -20,5 +20,7 @@ export default defineConfig({
     url: `${baseURL}/api/health`,
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,
+    // Enables the /e2e-test/* routes (error and loading states). Test servers only, never production.
+    env: { E2E_TEST_ROUTES: "1" },
   },
 });
