@@ -12,7 +12,7 @@ import { WorkspaceSwitcher } from "./workspace-switcher";
  * Mobile navigation drawer built on the native <dialog> element:
  * showModal() gives us a focus trap, Escape to close and an inert background for free.
  */
-export function MobileNav() {
+export function MobileNav({ switcher }: { switcher: React.ComponentProps<typeof WorkspaceSwitcher> }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -64,7 +64,7 @@ export function MobileNav() {
               <X aria-hidden="true" />
             </Button>
           </div>
-          <WorkspaceSwitcher />
+          <WorkspaceSwitcher {...switcher} />
           <nav aria-label="Main (mobile)">
             <NavLinks onNavigate={close} />
           </nav>

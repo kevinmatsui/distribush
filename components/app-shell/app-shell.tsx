@@ -1,9 +1,18 @@
 import { Brand } from "./brand";
 import { MobileNav } from "./mobile-nav";
 import { NavLinks } from "./nav-links";
-import { WorkspaceSwitcher } from "./workspace-switcher";
+import { type SwitcherWorkspace, WorkspaceSwitcher } from "./workspace-switcher";
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({
+  children,
+  workspaces,
+  activeWorkspaceId,
+}: {
+  children: React.ReactNode;
+  workspaces: SwitcherWorkspace[];
+  activeWorkspaceId: string | null;
+}) {
+  const switcher = { workspaces, activeId: activeWorkspaceId };
   return (
     <div className="min-h-screen md:grid md:grid-cols-[16rem_1fr]">
       <a
@@ -16,7 +25,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <aside className="hidden border-r md:block">
         <div className="sticky top-0 flex h-screen flex-col gap-4 overflow-y-auto p-4">
           <Brand />
-          <WorkspaceSwitcher />
+          <WorkspaceSwitcher {...switcher} />
           <nav aria-label="Main">
             <NavLinks />
           </nav>
@@ -26,7 +35,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <header className="sticky top-0 z-40 flex items-center justify-between gap-2 border-b bg-background px-4 py-3 md:hidden">
         <Brand />
-        <MobileNav />
+        <MobileNav switcher={switcher} />
       </header>
 
       <main id="main-content" tabIndex={-1} className="min-w-0 px-4 py-6 outline-none md:px-8 md:py-8">
