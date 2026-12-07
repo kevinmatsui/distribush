@@ -9,8 +9,13 @@ function describe(run: ComplaintsOverview["runs"][number]): string {
       return `Queued${scope} ${when(run.createdAt)}. Complaints update when the worker finishes.`;
     case "running":
       return `Running${scope} since ${when(run.createdAt)}.`;
-    case "ok":
-      return `Finished${scope} ${when(run.finishedAt ?? run.createdAt)}: ${run.stats.signals ?? 0} signal(s) read, ${run.stats.clusters ?? 0} cluster(s).`;
+    case "ok": {
+      const notes = [
+        run.stats.truncated ? " More signals matched than one run reads; only the newest were mined." : "",
+        run.stats.preserved ? ` ${run.stats.preserved} existing cluster(s) this run didn't fully cover were left unchanged.` : "",
+      ].join("");
+      return `Finished${scope} ${when(run.finishedAt ?? run.createdAt)}: ${run.stats.signals ?? 0} signal(s) read, ${run.stats.clusters ?? 0} cluster(s).${notes}`;
+    }
     case "error":
       return `Failed${scope} ${when(run.finishedAt ?? run.createdAt)}: ${run.error ?? "unknown error"}`;
   }

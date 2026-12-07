@@ -357,6 +357,16 @@ export type ComplaintRunStats = {
   costMicroUsd?: number;
   /** Quotes the model returned that weren't found verbatim in the signal text (dropped). */
   droppedQuotes?: number;
+  /** More signals matched than the per-run cap; only the newest were read (lib/complaints/mine.ts). */
+  truncated?: boolean;
+  /** Stored clusters rewritten in place / inserted / deleted by the run (lib/complaints/coverage.ts). */
+  updated?: number;
+  inserted?: number;
+  deleted?: number;
+  /** Stored clusters the run didn't fully cover (other platforms, untagged signals, cap): left as they were. */
+  preserved?: number;
+  /** Clusters from the run that matched a preserved cluster, so weren't written. */
+  skipped?: number;
 };
 
 /** One complaint-mining run (T08): queued by an editor, run by the worker with the AI layer. */

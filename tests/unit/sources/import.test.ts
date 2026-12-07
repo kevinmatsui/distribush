@@ -79,6 +79,8 @@ describe("value parsing", () => {
   it("cleans text: control chars, CRLF, cap", () => {
     expect(cleanText("a\u0000b\r\nc\u0007 ")).toBe("ab\nc");
     expect(cleanText("x".repeat(20), 5)).toBe("xxxxx");
+    // An emoji at the cut point is dropped whole, never left as half a surrogate pair.
+    expect(cleanText(`xxxx${"\u{1F600}"}yy`, 5)).toBe("xxxx");
   });
 });
 

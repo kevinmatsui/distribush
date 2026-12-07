@@ -3,6 +3,7 @@ import { z } from "zod";
 import { cellOf } from "@/lib/sources/import";
 import { AUTHOR_MAX, canonicalUrl, cleanText, parseDate } from "@/lib/sources/normalize";
 import type { ImportTable, SignalDraft } from "@/lib/sources/types";
+import { truncateText } from "@/lib/text/truncate";
 import { REVIEW_FIELD_LABELS, REVIEW_FIELDS, REVIEW_PLATFORMS, type ReviewField, type ReviewPlatform, SUBJECT_MAX } from "./fields";
 
 /**
@@ -179,13 +180,13 @@ export function applyReviewMapping(table: ImportTable, input: ReviewMappingInput
     if (!subject) return fail("subject", "Missing product / competitor");
 
     const rating = parseRating(cell(row, "rating"));
-    if (rating !== null && Number.isNaN(rating)) return fail("rating", `"${cell(row, "rating").trim().slice(0, 20)}" isn't a star rating`);
+    if (rating !== null && Number.isNaN(rating)) return fail("rating", `"${truncateText(cell(row, "rating").trim(), 20)}" isn't a star rating`);
 
     let postedAt: Date | null = null;
     const rawDate = cell(row, "posted_at");
     if (rawDate.trim()) {
       const d = parseDate(rawDate, now);
-      if (!d || Number.isNaN(d.getTime())) return fail("posted_at", `"${rawDate.trim().slice(0, 40)}" isn't a valid date`);
+      if (!d || Number.isNaN(d.getTime())) return fail("posted_at", `"${truncateText(rawDate.trim(), 40)}" isn't a valid date`);
       postedAt = d;
     }
 

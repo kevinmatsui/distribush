@@ -43,6 +43,7 @@ describe.runIf(!!process.env.DATABASE_URL)("complaint miner (T08)", async () => 
   let fx: ReturnType<typeof authFixtures>;
   let A: Awaited<ReturnType<ReturnType<typeof authFixtures>["workspace"]>>;
   let B: Awaited<ReturnType<ReturnType<typeof authFixtures>["workspace"]>>;
+  let C: Awaited<ReturnType<ReturnType<typeof authFixtures>["workspace"]>>;
   const users = {} as Record<keyof typeof emails, { id: string }>;
   const tokens = {} as Record<keyof typeof emails, string>;
   let cookieName: string;
@@ -73,6 +74,7 @@ describe.runIf(!!process.env.DATABASE_URL)("complaint miner (T08)", async () => 
     for (const [k, e] of Object.entries(emails) as [keyof typeof emails, string][]) users[k] = await fx.user(e);
     A = await fx.workspace("T08 A");
     B = await fx.workspace("T08 B");
+    C = await fx.workspace("T08 C");
     await fx.member(A.ws.id, users.owner.id, "owner");
     await fx.member(A.ws.id, users.editor.id, "editor");
     await fx.member(A.ws.id, users.viewer.id, "viewer");
@@ -302,30 +304,42 @@ describe.runIf(!!process.env.DATABASE_URL)("complaint miner (T08)", async () => 
       expect(other.total).toBe(0);
     });
 
-    it("a re-run updates clusters in place (stable ids), links products, and drops clusters that no longer appear", async () => {
+    it("a filtered re-run rewrites only clusters it fully re-read (stable ids, product link) and preserves clusters from un-mined platforms", async () => {
       const before = await complaintsOf(A.ws.id);
+      const find = (rows: typeof before, label: string, subject = "Fakeflow") => rows.find((c) => c.subject === subject && c.clusterLabel === label);
+      expect(find(before, "Crashes and bugs")!.platforms).toEqual(["app_store"]);
+      expect(find(before, "Slow or missing support")!.platforms).toEqual(["app_store"]);
+      expect(find(before, "Too expensive for what it does")!.platforms).toEqual(["app_store", "g2"]);
+      expect(find(before, "Sync loses data")!.platforms).toEqual(["app_store", "reddit"]);
       const [product] = await db.insert(schema.products).values({ workspaceId: A.ws.id, name: "fakeflow" }).returning();
-      // The model now only finds pricing complaints about Fakeflow.
+      // An App Store-only run for Fakeflow. The model now only finds crash and pricing complaints.
       const provider = new MockProvider({
         responses: {
           "extract-complaints": JSON.stringify({
             complaints: [
-              { subject: "Fakeflow", label: "too expensive for what it does", mentions: [{ ref: "S1", quote: "Crashes constantly", intensity: 1 }] },
+              { subject: "Fakeflow", label: "crashes and bugs", mentions: [{ ref: "S1", quote: null, intensity: 1 }] },
+              { subject: "Fakeflow", label: "too expensive for what it does", mentions: [{ ref: "S2", quote: null, intensity: 1 }] },
             ],
           }),
         },
       });
       const run = await queuedRun(A.ws.id, { subject: "fakeflow", platforms: ["app_store"] });
       await runMiningJob({ workspaceId: A.ws.id, runId: run.id }, log, { ai: createAiClient({ provider, config: aiConfig() }) });
-      expect((await runsOf(A.ws.id))[0]).toMatchObject({ status: "ok" });
+      const [done] = await runsOf(A.ws.id);
+      expect(done).toMatchObject({ status: "ok" });
+      // 7 stored clusters: 2 fully re-read (App Store only), the other 5 preserved; the pricing match is skipped.
+      expect(done!.stats).toMatchObject({ signals: 5, truncated: false, updated: 1, inserted: 0, deleted: 1, preserved: 5, skipped: 1 });
 
       const after = await complaintsOf(A.ws.id);
-      const fakeflow = after.filter((c) => c.subject === "Fakeflow");
-      expect(fakeflow).toHaveLength(1);
-      const before_ = before.find((c) => c.subject === "Fakeflow" && c.clusterLabel === "Too expensive for what it does")!;
-      expect(fakeflow[0]).toMatchObject({ id: before_.id, frequency: 1, intensity: 1, score: 1, productId: product!.id, runId: run.id });
-      // Billbot wasn't covered by this run: untouched.
-      expect(after.filter((c) => c.subject === "Billbot").map((c) => c.id).sort()).toEqual(before.filter((c) => c.subject === "Billbot").map((c) => c.id).sort());
+      // Fully re-read (all its evidence is tagged App Store reviews): rewritten in place, same id, linked to the product.
+      const crashes = find(before, "Crashes and bugs")!;
+      expect(find(after, "Crashes and bugs")).toMatchObject({ id: crashes.id, frequency: 1, intensity: 1, score: 1, productId: product!.id, runId: run.id });
+      // Fully re-read and not found again: deleted.
+      expect(find(after, "Slow or missing support")).toBeUndefined();
+      // Evidence on G2 / untagged Reddit threads the run never read: preserved exactly as they were.
+      for (const label of ["Too expensive for what it does", "Sync loses data"]) expect(find(after, label)).toEqual(find(before, label));
+      // Billbot wasn't in this run: untouched.
+      expect(after.filter((c) => c.subject === "Billbot")).toEqual(before.filter((c) => c.subject === "Billbot"));
     });
 
     it("drops invented quotes and ignores refs outside the batch", async () => {
@@ -345,12 +359,18 @@ describe.runIf(!!process.env.DATABASE_URL)("complaint miner (T08)", async () => 
           }),
         },
       });
+      const before = (await complaintsOf(A.ws.id)).filter((c) => c.subject === "Billbot");
       const run = await queuedRun(A.ws.id, { subject: "Billbot", platforms: ["trustpilot"] });
       await runMiningJob({ workspaceId: A.ws.id, runId: run.id }, log, { ai: createAiClient({ provider, config: aiConfig() }) });
       const [done] = await runsOf(A.ws.id);
       expect(done!.stats).toMatchObject({ droppedQuotes: 1, clusters: 1 });
       const billbot = (await complaintsOf(A.ws.id)).filter((c) => c.subject === "Billbot");
-      expect(billbot.map((c) => [c.clusterLabel, c.frequency, c.examples])).toEqual([["Hidden fees", 1, []]]);
+      // The Trustpilot-only clusters were re-read and replaced; the G2 + Reddit support cluster wasn't mined: kept.
+      expect(billbot.map((c) => [c.clusterLabel, c.frequency, c.examples.length])).toEqual([
+        ["Slow or missing support", 2, 2],
+        ["Hidden fees", 1, 0],
+      ]);
+      expect(billbot[0]).toEqual(before.find((c) => c.clusterLabel === "Slow or missing support"));
     });
 
     it("cost cap reached: the provider is never called, nothing changes, and the run says why", async () => {
@@ -407,6 +427,122 @@ describe.runIf(!!process.env.DATABASE_URL)("complaint miner (T08)", async () => 
       expect((await runsOf(A.ws.id))[0]).toMatchObject({ status: "ok" });
       const fakeflow = (await complaintsOf(A.ws.id)).filter((c) => c.subject === "Fakeflow");
       expect(fakeflow.map((c) => c.clusterLabel)).toContain("Crashes and bugs");
+    });
+  });
+
+  // Review round 1, blocking 1: partial runs must never delete or undercount clusters they didn't read.
+  describe("partial runs (workspace C)", () => {
+    const reset = async () => {
+      await db.delete(schema.complaints).where(eq(schema.complaints.workspaceId, C.ws.id));
+      await db.delete(schema.complaintRuns).where(eq(schema.complaintRuns.workspaceId, C.ws.id));
+      await db.delete(schema.signals).where(eq(schema.signals.workspaceId, C.ws.id));
+    };
+    const mine = async (filter: schema.ComplaintRunFilter, deps: Parameters<typeof runMiningJob>[2] = {}) => {
+      const run = await queuedRun(C.ws.id, filter);
+      await runMiningJob({ workspaceId: C.ws.id, runId: run.id }, log, { ai: mockAi().ai, ...deps });
+      return (await runsOf(C.ws.id))[0]!;
+    };
+    const all = { subject: null, platforms: ["app_store", "g2", "reddit", "trustpilot"] };
+
+    it("a reddit-only run attributing a thread to Fakeflow keeps its App Store and G2 clusters", async () => {
+      await reset();
+      await storeSignals(C.ws.id, null, [
+        { platform: "app_store", url: "https://reviews.invalid/c/1", text: "Sync deleted three weeks of entries.", metrics: {}, subject: "Fakeflow", rating: 1 },
+        { platform: "g2", url: "https://reviews.invalid/c/2", text: "Pricing per seat is steep.", metrics: {}, subject: "Fakeflow", rating: 3 },
+        { platform: "reddit", url: "https://www.reddit.com/r/freelance/comments/cfake1/", text: "Fakeflow sync lost my invoices again.", metrics: {} },
+      ]);
+      expect(await mine(all)).toMatchObject({ status: "ok" });
+      const before = await complaintsOf(C.ws.id);
+      expect(before.map((c) => [c.clusterLabel, c.frequency, c.platforms])).toEqual([
+        ["Sync loses data", 2, ["app_store", "reddit"]],
+        ["Too expensive for what it does", 1, ["g2"]],
+      ]);
+
+      const reddit = await mine({ subject: null, platforms: ["reddit"] });
+      expect(reddit).toMatchObject({ status: "ok", stats: { signals: 1, subjects: ["Fakeflow"], updated: 0, inserted: 0, deleted: 0, preserved: 2, skipped: 1 } });
+      // Nothing deleted, nothing undercounted: Sync keeps its App Store evidence (frequency 2, not 1).
+      expect(await complaintsOf(C.ws.id)).toEqual(before);
+
+      // A full run still replaces: the model now finds nothing, so both clusters go.
+      const empty = new MockProvider({ responses: { "extract-complaints": JSON.stringify({ complaints: [] }) } });
+      const full = await mine(all, { ai: createAiClient({ provider: empty, config: aiConfig() }) });
+      expect(full.stats).toMatchObject({ deleted: 2, preserved: 0 });
+      expect(await complaintsOf(C.ws.id)).toEqual([]);
+    });
+
+    it("the cap reads the newest signals first, records `truncated`, and never replaces a cut subject's clusters", async () => {
+      await reset();
+      const day = (d: string) => ({ now: new Date(`2026-11-${d}T00:00:00Z`) });
+      await storeSignals(C.ws.id, null, [{ platform: "g2", url: "https://reviews.invalid/c/old", text: "Support takes days to answer.", metrics: {}, subject: "Billbot" }], day("01"));
+      await storeSignals(C.ws.id, null, [{ platform: "app_store", url: "https://reviews.invalid/c/new1", text: "Crashes on launch!", metrics: {}, subject: "Fakeflow" }], day("10"));
+      await storeSignals(C.ws.id, null, [{ platform: "app_store", url: "https://reviews.invalid/c/new2", text: "Way too expensive now.", metrics: {}, subject: "Fakeflow" }], day("11"));
+      const stored = (subject: string, label: string, platforms: string[]) => ({ workspaceId: C.ws.id, subject, clusterLabel: label, frequency: 3, intensity: 0.5, score: 1.5, platforms });
+      await db.insert(schema.complaints).values([stored("Billbot", "Slow or missing support", ["g2"]), stored("Fakeflow", "Sync loses data", ["app_store"])]);
+      const before = await complaintsOf(C.ws.id);
+
+      const { provider, ai } = mockAi();
+      const run = await mine(all, { ai, maxSignals: 2 });
+      expect(run).toMatchObject({ status: "ok", stats: { signals: 2, truncated: true } });
+      // Newest first: the two November 10/11 Fakeflow reviews were read, the older Billbot one was cut
+      // (ordering by subject would have read Billbot first).
+      const sent = provider.calls.map((c) => c.messages[0]!.content).join("\n");
+      expect(sent).toContain("Crashes on launch!");
+      expect(sent).toContain("Way too expensive now.");
+      expect(sent).not.toContain("Support takes days");
+
+      const after = await complaintsOf(C.ws.id);
+      // Billbot was cut by the cap: preserved. Fakeflow was read in full: its stale cluster is replaced.
+      expect(after.find((c) => c.subject === "Billbot")).toEqual(before.find((c) => c.subject === "Billbot"));
+      expect(after.filter((c) => c.subject === "Fakeflow").map((c) => c.clusterLabel).sort()).toEqual(["Crashes and bugs", "Too expensive for what it does"]);
+      expect(run.stats).toMatchObject({ deleted: 1, inserted: 2, preserved: 1 });
+
+      // An untagged signal past the cap could belong to any subject: the run becomes purely additive.
+      await storeSignals(C.ws.id, null, [{ platform: "reddit", url: "https://www.reddit.com/r/x/comments/cold/", text: "Fakeflow is broken", metrics: {} }], day("02"));
+      const snapshot = await complaintsOf(C.ws.id);
+      const additive = await mine(all, { maxSignals: 2, ai: createAiClient({ provider: new MockProvider({ responses: { "extract-complaints": JSON.stringify({ complaints: [] }) } }), config: aiConfig() }) });
+      expect(additive.stats).toMatchObject({ truncated: true, deleted: 0, updated: 0, preserved: snapshot.length });
+      expect(await complaintsOf(C.ws.id)).toEqual(snapshot);
+    });
+
+    // Review round 1, blocking 2: a lone surrogate in the jsonb columns made Postgres reject the whole run.
+    it("round-trips emoji and CJK cut at the limit through Postgres (examples, labels, subjects, run stats)", async () => {
+      await reset();
+      const GRIN = "\u{1F600}";
+      const emojiQuote = `${"a".repeat(138)}${GRIN}${"b".repeat(30)}`; // emoji exactly at the 140-char quote cut
+      const cjkQuote = "这个应用每次打开发票都会崩溃，我已经丢了三周的数据".repeat(8); // long, no spaces
+      const longSubject = `${"S".repeat(79)}${GRIN}`; // emoji at the 80-char subject cut
+      await storeSignals(C.ws.id, null, [
+        { platform: "app_store", url: "https://reviews.invalid/c/emoji", text: emojiQuote, metrics: {}, subject: longSubject },
+        { platform: "app_store", url: "https://reviews.invalid/c/cjk", text: cjkQuote, metrics: {}, subject: "数据应用" },
+      ]);
+      // Batches are ordered by subject: "sss…" (S1) before "数据应用" (S2).
+      const provider = new MockProvider({
+        responses: {
+          "extract-complaints": JSON.stringify({
+            complaints: [
+              { subject: longSubject, label: `${"x".repeat(78)}${GRIN} tail`, mentions: [{ ref: "S1", quote: emojiQuote, intensity: 0.9 }] },
+              { subject: "数据应用", label: "崩溃".repeat(60), mentions: [{ ref: "S2", quote: cjkQuote, intensity: 0.8 }] },
+            ],
+          }),
+        },
+      });
+      const run = await mine({ subject: null, platforms: ["app_store"] }, { ai: createAiClient({ provider, config: aiConfig() }) });
+      expect(run).toMatchObject({ status: "ok", error: null, stats: { clusters: 2, droppedQuotes: 0 } });
+
+      const rows = await complaintsOf(C.ws.id);
+      expect(rows).toHaveLength(2);
+      const emoji = rows.find((c) => c.subject.startsWith("S"))!;
+      expect(emoji.subject).toBe("S".repeat(79));
+      expect(emoji.examples).toEqual([`${"a".repeat(138)}…`]);
+      expect(emoji.clusterLabel).toBe(`X${"x".repeat(77)}…`);
+      const cjk = rows.find((c) => c.subject === "数据应用")!;
+      expect(cjk.examples[0]!.length).toBeLessThanOrEqual(140);
+      expect(cjk.examples[0]!.endsWith("…")).toBe(true);
+      expect(cjkQuote.startsWith(cjk.examples[0]!.slice(0, -1))).toBe(true);
+      expect(cjk.clusterLabel.length).toBeLessThanOrEqual(80);
+      expect(run.stats.subjects).toEqual(["S".repeat(79), "数据应用"].sort());
+      const { hasLoneSurrogate } = await import("@/lib/text/truncate");
+      for (const c of rows) for (const v of [c.subject, c.clusterLabel, ...c.examples]) expect(hasLoneSurrogate(v)).toBe(false);
     });
   });
 });

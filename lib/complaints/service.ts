@@ -9,6 +9,7 @@ import { auditLog, complaintRuns, complaints, type SourceLastRun, signals, sourc
 import { enqueue as defaultEnqueue } from "@/lib/jobs/boss";
 import { cellOf, detectFormat, type ImportFormat, ImportParseError, parseImport } from "@/lib/sources/import";
 import { importFileSchema } from "@/lib/sources/schemas";
+import { truncateText } from "@/lib/text/truncate";
 import { SIGNAL_PLATFORMS } from "@/lib/sources/fields";
 import type { ActionResult } from "@/lib/workspaces/schemas";
 import { DEFAULT_MINING_PLATFORMS, SUBJECT_MAX } from "./fields";
@@ -295,7 +296,7 @@ function summarize(mapped: MappedReviews): NonNullable<ReviewImportPreview["resu
       platform: s.platform,
       subject: s.subject,
       rating: s.rating,
-      text: s.text.length > 200 ? `${s.text.slice(0, 199)}…` : s.text,
+      text: truncateText(s.text, 200, "…"),
       postedAt: s.postedAt ? s.postedAt.toISOString() : null,
       hasUrl: !isSyntheticReviewUrl(s.url),
     })),
@@ -379,7 +380,7 @@ export async function startReviewImport(
     .values({
       workspaceId: ctx.workspace.id,
       adapter,
-      name: file.fileName.slice(0, 120),
+      name: truncateText(file.fileName, 120),
       config: {
         kind: "reviews",
         fileName: file.fileName,

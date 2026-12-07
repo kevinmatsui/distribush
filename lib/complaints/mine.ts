@@ -1,18 +1,23 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { type AiClient, AiCostCapError, AiProviderError, AiSecretLeakError, AiStructuredOutputError, createAiClient } from "@/lib/ai";
 import { COMPLAINT_SIGNAL_TEXT_MAX, extractComplaintsV1 } from "@/lib/ai/prompts/extract-complaints.v1";
 import { collectSecrets, redactErrorText } from "@/lib/ai/redact";
 import { getDb } from "@/lib/db";
 import { auditLog, complaintRuns, type ComplaintRunStats, complaints, products, signals } from "@/lib/db/schema";
-import { aggregateComplaints, type ComplaintCluster, type ExtractedComplaint, type MiningSignal, normalizeSubject } from "./cluster";
+import { safePrefix } from "@/lib/text/truncate";
+import { aggregateComplaints, type ComplaintCluster, type ExtractedComplaint, type MiningSignal, normalizeSubject, resolveSubject } from "./cluster";
+import { planComplaintWrites, type RunCoverage, type WritePlan } from "./coverage";
+import { LABEL_MAX, SUBJECT_MAX } from "./fields";
 import type { JobLog, MineJobPayload } from "./jobs";
 
 /**
- * The complaint-mining job (T08). Reads the run's signals, sends them to the model in batches through
- * lib/ai (cost cap, logging, secret guard, mock provider in tests), aggregates the clusters in code and
- * replaces the complaints of every subject the run covered. All or nothing: if any AI call fails (cap
+ * The complaint-mining job (T08). Reads the run's signals (newest first, capped), sends them to the model
+ * in batches through lib/ai (cost cap, logging, secret guard, mock provider in tests), aggregates the
+ * clusters in code and writes them. Stored clusters are only rewritten or deleted when the run re-read all
+ * of their evidence (lib/complaints/coverage.ts): a run filtered by platform or subject, or cut by the
+ * signal cap, is additive for everything it didn't fully cover. All or nothing: if any AI call fails (cap
  * reached, bad output twice, provider error) nothing is written to `complaints` and the run records a
  * safe error message.
  */
@@ -47,18 +52,73 @@ function chunk<T>(items: readonly T[], size: number): T[][] {
   return out;
 }
 
-/** Load the signals a run covers: text present, platform in the filter, subject matching (case-insensitive). */
-async function loadSignals(workspaceId: string, filter: { subject: string | null; platforms: string[] }, limit: number) {
+type RunFilter = { subject: string | null; platforms: string[] };
+type SignalPlatformValue = (typeof signals.platform.enumValues)[number];
+
+/** Signals a run covers: text present, platform in the filter, subject matching (case-insensitive). */
+function signalConds(workspaceId: string, filter: RunFilter): SQL[] {
   const conds = [eq(signals.workspaceId, workspaceId), ne(signals.text, "")];
-  if (filter.platforms.length) conds.push(inArray(signals.platform, filter.platforms as (typeof signals.platform.enumValues)[number][]));
+  if (filter.platforms.length) conds.push(inArray(signals.platform, filter.platforms as SignalPlatformValue[]));
   if (filter.subject) conds.push(sql`lower(${signals.subject}) = ${lower(filter.subject)}`);
-  return getDb()
+  return conds;
+}
+
+/**
+ * The newest `limit` signals of the run (by captured_at), plus what the cap left out and which untagged
+ * signals a subject filter skipped, so the writer knows which stored clusters the run fully covered.
+ */
+async function loadSignals(workspaceId: string, filter: RunFilter, limit: number) {
+  const db = getDb();
+  const conds = signalConds(workspaceId, filter);
+  const newest = await db
     .select({ id: signals.id, platform: signals.platform, subject: signals.subject, rating: signals.rating, text: signals.text })
     .from(signals)
     .where(and(...conds))
-    // Group subjects together so batches are mostly about one product; newest first within a subject.
-    .orderBy(sql`${signals.subject} asc nulls last`, desc(signals.capturedAt), asc(signals.id))
+    .orderBy(desc(signals.capturedAt), asc(signals.id))
     .limit(limit);
+
+  const cutSubjects = new Set<string>();
+  const unreadUntaggedPlatforms = new Set<string>();
+  let truncated = false;
+  let cutUntagged = false;
+  if (newest.length && newest.length >= limit) {
+    const cut = await db
+      .selectDistinct({ subject: signals.subject })
+      .from(signals)
+      .where(and(...conds, notInArray(signals.id, newest.map((r) => r.id))));
+    for (const { subject } of cut) {
+      truncated = true;
+      if (!normalizeSubject(subject)) cutUntagged = true;
+      else cutSubjects.add(lower(resolveSubject(subject, null, [])));
+    }
+  }
+  if (filter.subject) {
+    // A subject filter skips untagged signals; clusters built partly from them aren't fully covered.
+    const skipped = await db
+      .selectDistinct({ platform: signals.platform })
+      .from(signals)
+      .where(and(eq(signals.workspaceId, workspaceId), ne(signals.text, ""), or(isNull(signals.subject), sql`btrim(${signals.subject}) = ''`)));
+    for (const { platform } of skipped) unreadUntaggedPlatforms.add(platform);
+  }
+  const coverage: RunCoverage = {
+    platforms: filter.platforms.length ? new Set(filter.platforms) : null,
+    subject: filter.subject ? lower(normalizeSubject(filter.subject)) : null,
+    unreadUntaggedPlatforms,
+    truncated,
+    cutSubjects,
+    cutUntagged,
+  };
+
+  // Batch by subject so a batch is mostly about one product (untagged last); newest first within one.
+  const rank = (s: string | null) => lower(normalizeSubject(s));
+  const rows = newest
+    .map((r, i) => ({ r, i, k: rank(r.subject) }))
+    .sort((a, b) => {
+      if (!a.k !== !b.k) return a.k ? -1 : 1;
+      return a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i;
+    })
+    .map(({ r }) => r);
+  return { rows, coverage };
 }
 
 async function loadKnownSubjects(workspaceId: string) {
@@ -84,48 +144,43 @@ async function loadKnownSubjects(workspaceId: string) {
   return { known, products: fromProducts };
 }
 
-/** Write clusters for the covered subjects: update matching labels in place, insert new ones, delete the rest. */
-async function replaceComplaints(
+/**
+ * Write the run's clusters as lib/complaints/coverage.ts plans them: rewrite fully covered clusters in
+ * place (stable ids), insert new ones, delete fully covered clusters the run didn't find again, and leave
+ * every cluster the run didn't fully cover as it is.
+ */
+async function writeComplaints(
   workspaceId: string,
   runId: string,
   clusters: ComplaintCluster[],
-  coveredSubjects: Set<string>,
+  coverage: RunCoverage,
   productsByName: Map<string, string>,
-) {
-  await getDb().transaction(async (tx) => {
+): Promise<WritePlan<ComplaintCluster>> {
+  return getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`complaints:${workspaceId}`}, 0))`);
-    const covered = [...coveredSubjects];
-    const existing = covered.length
-      ? await tx
-          .select({ id: complaints.id, subject: complaints.subject, label: complaints.clusterLabel })
-          .from(complaints)
-          .where(and(eq(complaints.workspaceId, workspaceId), inArray(sql`lower(${complaints.subject})`, covered)))
-      : [];
-    const byKey = new Map(existing.map((e) => [`${lower(e.subject)}\u0000${lower(e.label)}`, e.id]));
-    const kept = new Set<string>();
-    for (const c of clusters) {
-      const values = {
-        subject: c.subject,
-        clusterLabel: c.label,
-        productId: productsByName.get(lower(c.subject)) ?? null,
-        examples: c.examples,
-        exampleSignalIds: c.exampleSignalIds,
-        frequency: c.frequency,
-        intensity: c.intensity,
-        score: c.score,
-        platforms: c.platforms,
-        runId,
-      };
-      const id = byKey.get(`${lower(c.subject)}\u0000${lower(c.label)}`);
-      if (id) {
-        kept.add(id);
-        await tx.update(complaints).set(values).where(eq(complaints.id, id));
-      } else {
-        await tx.insert(complaints).values({ workspaceId, ...values });
-      }
+    const existing = await tx
+      .select({ id: complaints.id, subject: complaints.subject, label: complaints.clusterLabel, platforms: complaints.platforms })
+      .from(complaints)
+      .where(eq(complaints.workspaceId, workspaceId));
+    const plan = planComplaintWrites(existing, clusters, coverage);
+    const valuesOf = (c: ComplaintCluster) => ({
+      subject: c.subject,
+      clusterLabel: c.label,
+      productId: productsByName.get(lower(c.subject)) ?? null,
+      examples: c.examples,
+      exampleSignalIds: c.exampleSignalIds,
+      frequency: c.frequency,
+      intensity: c.intensity,
+      score: c.score,
+      platforms: c.platforms,
+      runId,
+    });
+    for (const { id, cluster } of plan.update) {
+      await tx.update(complaints).set(valuesOf(cluster)).where(and(eq(complaints.workspaceId, workspaceId), eq(complaints.id, id)));
     }
-    const stale = existing.filter((e) => !kept.has(e.id)).map((e) => e.id);
-    if (stale.length) await tx.delete(complaints).where(and(eq(complaints.workspaceId, workspaceId), inArray(complaints.id, stale)));
+    for (const c of plan.insert) await tx.insert(complaints).values({ workspaceId, ...valuesOf(c) });
+    if (plan.remove.length) await tx.delete(complaints).where(and(eq(complaints.workspaceId, workspaceId), inArray(complaints.id, plan.remove)));
+    return plan;
   });
 }
 
@@ -150,8 +205,9 @@ export async function runMiningJob(payload: MineJobPayload, log: JobLog, deps: M
 
   const stats: ComplaintRunStats = { signals: 0, batches: 0, clusters: 0, aiCalls: 0, costMicroUsd: 0, droppedQuotes: 0 };
   try {
-    const rows = await loadSignals(run.workspaceId, run.filter, deps.maxSignals ?? MINING_MAX_SIGNALS);
+    const { rows, coverage } = await loadSignals(run.workspaceId, run.filter, deps.maxSignals ?? MINING_MAX_SIGNALS);
     stats.signals = rows.length;
+    stats.truncated = coverage.truncated;
     if (!rows.length) throw new NoSignalsError();
 
     const { known, products: productRows } = await loadKnownSubjects(run.workspaceId);
@@ -162,7 +218,7 @@ export async function runMiningJob(payload: MineJobPayload, log: JobLog, deps: M
         .where(and(eq(complaints.workspaceId, run.workspaceId), ne(complaints.subject, "")))
         .orderBy(desc(complaints.score))
         .limit(MAX_EXISTING_LABELS)
-    ).map((l) => ({ subject: normalizeSubject(l.subject), label: l.label.slice(0, 80) }));
+    ).map((l) => ({ subject: normalizeSubject(l.subject), label: safePrefix(l.label, LABEL_MAX) }));
 
     const mining: MiningSignal[] = rows.map((r, i) => ({
       id: r.id,
@@ -188,7 +244,7 @@ export async function runMiningJob(payload: MineJobPayload, log: JobLog, deps: M
             platform: s.platform,
             subject: normalizeSubject(s.subject) || null,
             rating: s.rating,
-            text: s.text.slice(0, COMPLAINT_SIGNAL_TEXT_MAX),
+            text: safePrefix(s.text, COMPLAINT_SIGNAL_TEXT_MAX),
           })),
         },
         undefined,
@@ -202,7 +258,7 @@ export async function runMiningJob(payload: MineJobPayload, log: JobLog, deps: M
       for (const c of res.data.complaints) {
         const subject = normalizeSubject(c.subject) || "General";
         if (!labels.some((l) => lower(l.label) === lower(c.label) && lower(l.subject) === lower(subject))) {
-          labels.unshift({ subject: subject.slice(0, 80), label: c.label.trim().slice(0, 80) });
+          labels.unshift({ subject: safePrefix(subject, SUBJECT_MAX), label: safePrefix(c.label.trim(), LABEL_MAX) });
         }
       }
     }
@@ -210,12 +266,13 @@ export async function runMiningJob(payload: MineJobPayload, log: JobLog, deps: M
     const agg = aggregateComplaints(byRef, extracted, known);
     stats.clusters = agg.clusters.length;
     stats.droppedQuotes = agg.droppedQuotes;
-    const covered = new Set<string>([
-      ...rows.map((r) => lower(normalizeSubject(r.subject))).filter(Boolean),
-      ...agg.clusters.map((c) => lower(c.subject)),
-    ]);
     stats.subjects = [...new Set(agg.clusters.map((c) => c.subject))].sort();
-    await replaceComplaints(run.workspaceId, run.id, agg.clusters, covered, new Map(productRows.map((p) => [lower(p.name.trim()), p.id])));
+    const plan = await writeComplaints(run.workspaceId, run.id, agg.clusters, coverage, new Map(productRows.map((p) => [lower(p.name.trim()), p.id])));
+    stats.updated = plan.update.length;
+    stats.inserted = plan.insert.length;
+    stats.deleted = plan.remove.length;
+    stats.preserved = plan.preserved;
+    stats.skipped = plan.skipped;
 
     await db.update(complaintRuns).set({ status: "ok", stats, finishedAt: now(), error: null }).where(eq(complaintRuns.id, run.id));
     await db.insert(auditLog).values({

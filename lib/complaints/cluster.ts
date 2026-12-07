@@ -1,3 +1,4 @@
+import { safePrefix, truncateText, wellFormed } from "@/lib/text/truncate";
 import { EXAMPLES_PER_COMPLAINT, GENERAL_SUBJECT, LABEL_MAX, QUOTE_MAX, SUBJECT_MAX } from "./fields";
 
 /**
@@ -8,6 +9,7 @@ import { EXAMPLES_PER_COMPLAINT, GENERAL_SUBJECT, LABEL_MAX, QUOTE_MAX, SUBJECT_
  * - intensity = mean per-signal intensity, 0..1, rounded to 2 decimals,
  * - score = frequency x intensity (with the stored, rounded intensity),
  * - example quotes must appear verbatim in the signal text and are cut to QUOTE_MAX characters.
+ * Every cut goes through lib/text/truncate.ts so it never splits a surrogate pair or an emoji.
  */
 
 export type MiningSignal = {
@@ -55,19 +57,25 @@ export function complaintScore(frequency: number, intensity: number): number {
   return round2(frequency * intensity);
 }
 
-const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
+/** Single-spaced, trimmed and well formed (a lone surrogate from the model's JSON becomes U+FFFD). */
+const collapse = (s: string) => wellFormed(s).replace(/\s+/g, " ").trim();
 
 /** Display form of a cluster label: single-spaced, no trailing period, first letter upper case, capped. */
 export function normalizeLabel(raw: string): string {
   const s = collapse(raw).replace(/[.。]+$/, "");
-  const capped = s.length > LABEL_MAX ? `${s.slice(0, LABEL_MAX - 1).trimEnd()}…` : s;
-  return capped.charAt(0).toUpperCase() + capped.slice(1);
+  const capped = truncateText(s, LABEL_MAX, "…");
+  if (!capped) return capped;
+  // Upper-case the first code point (not code unit): charAt(0) would split a surrogate pair.
+  const first = String.fromCodePoint(capped.codePointAt(0)!);
+  const out = first.toUpperCase() + capped.slice(first.length);
+  // A few letters grow when upper-cased (e.g. "ß" -> "SS"); never exceed LABEL_MAX for that.
+  return out.length <= LABEL_MAX ? out : capped;
 }
 
 /** Display form of a subject, capped. */
 export function normalizeSubject(raw: string | null | undefined): string {
   const s = collapse(raw ?? "");
-  return s.length > SUBJECT_MAX ? s.slice(0, SUBJECT_MAX).trimEnd() : s;
+  return s.length > SUBJECT_MAX ? safePrefix(s, SUBJECT_MAX).trimEnd() : s;
 }
 
 const PLACEHOLDER_SUBJECTS = new Set(["", "general", "unknown", "none", "n/a", "na", "other", "unspecified", "null"]);
@@ -98,7 +106,8 @@ function fold(s: string): string {
 /**
  * A short example quote, or null. The quote must appear in the signal text (ignoring case, spacing and
  * curly vs straight quotes); quotes the model made up or paraphrased are dropped. Long quotes are cut at a
- * word boundary to QUOTE_MAX characters with an ellipsis.
+ * word boundary (or, for text without spaces such as CJK, at a character boundary) to QUOTE_MAX UTF-16
+ * units with an ellipsis, never inside a surrogate pair.
  */
 export function shortQuote(quote: string | null | undefined, sourceText: string, max = QUOTE_MAX): string | null {
   if (!quote) return null;
@@ -109,7 +118,7 @@ export function shortQuote(quote: string | null | undefined, sourceText: string,
   if (q.length < 3) return null;
   if (!fold(sourceText).includes(fold(q))) return null;
   if (q.length <= max) return q;
-  const cut = q.slice(0, max - 1);
+  const cut = safePrefix(q, max - 1);
   const space = cut.lastIndexOf(" ");
   return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.-]+$/, "")}…`;
 }
