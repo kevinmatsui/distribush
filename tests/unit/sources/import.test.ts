@@ -206,3 +206,57 @@ describe("column mapping", () => {
     expect(() => applyMapping(csv, { columns: { url: "nope" } }, NOW)).toThrow(/isn't in the file/);
   });
 });
+
+describe("column names that collide with Object.prototype", () => {
+  // Rows are keyed by header text from an untrusted file; prototype keys must be plain columns.
+  const csvText = [
+    "__proto__,toString,constructor,url,hasOwnProperty",
+    "proto cell,str cell,ctor cell,https://example.com/a,own cell",
+    "p2,,,https://example.com/b,",
+  ].join("\n");
+
+  it("CSV keeps __proto__/toString/constructor as ordinary columns", () => {
+    const t = parseCsv(csvText);
+    expect(t.columns).toEqual(["__proto__", "toString", "constructor", "url", "hasOwnProperty"]);
+    expect(Object.keys(t.rows[0]!)).toEqual(t.columns);
+    expect(t.rows[0]!["__proto__"]).toBe("proto cell");
+    expect(t.rows[0]!.toString).toBe("str cell");
+    expect(t.rows[1]!.constructor).toBe("");
+    // No row inherits anything: a missing cell can't resolve to an Object.prototype method.
+    expect(Object.getPrototypeOf(t.rows[0]!)).toBeNull();
+  });
+
+  it("JSON keeps __proto__ keys as data and missing keys don't fall through to the prototype", () => {
+    const t = parseJson('[{"__proto__":"x","url":"https://example.com/a"},{"url":"https://example.com/b","toString":"y"}]');
+    expect(t.columns).toEqual(["__proto__", "url", "toString"]);
+    expect(t.rows[0]!["__proto__"]).toBe("x");
+    expect(Object.hasOwn(t.rows[0]!, "toString")).toBe(false);
+    expect(Object.getPrototypeOf(t.rows[0]!)).toBeNull();
+  });
+
+  it("maps prototype-named columns without throwing", () => {
+    const t = parseCsv(csvText);
+    const r = applyMapping(t, { columns: { url: "url", text: "toString", author: "__proto__", platform: null } }, NOW);
+    expect(r.errors).toEqual([]);
+    expect(r.signals.map((s) => [s.text, s.author])).toEqual([
+      ["str cell", "proto cell"],
+      ["", "p2"],
+    ]);
+  });
+
+  it("a mapped column missing from a JSON row reads as blank, not as an inherited method", () => {
+    const t = parseJson('[{"url":"https://example.com/a","constructor":"c"},{"url":"https://example.com/b"}]');
+    const r = applyMapping(t, { columns: { url: "url", text: "constructor" } }, NOW);
+    expect(r.errors).toEqual([]);
+    expect(r.signals.map((s) => s.text)).toEqual(["c", ""]);
+  });
+
+  it("also works on tables built outside the parsers (plain objects)", () => {
+    const r = applyMapping(
+      { columns: ["url", "toString"], rows: [{ url: "https://example.com/a" }] },
+      { columns: { url: "url", text: "toString" } },
+      NOW,
+    );
+    expect(r.signals[0]!.text).toBe("");
+  });
+});

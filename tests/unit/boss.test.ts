@@ -1,4 +1,28 @@
 import { afterAll, describe, expect, it } from "vitest";
+import { bossOptions } from "@/lib/jobs/boss";
+import { jobNames, queuePolicy } from "@/lib/jobs/registry";
+
+describe("pg-boss roles", () => {
+  it("the web process only sends: no supervision or schedule timers, small pool", () => {
+    expect(bossOptions("producer", "postgres://x")).toEqual({
+      connectionString: "postgres://x",
+      schema: "pgboss",
+      supervise: false,
+      schedule: false,
+      max: 2,
+    });
+    const worker = bossOptions("worker", "postgres://x");
+    expect(worker).toEqual({ connectionString: "postgres://x", schema: "pgboss" });
+  });
+
+  it("every job has a queue policy; source fetches dedupe per key", () => {
+    expect(jobNames.map((n) => [n, queuePolicy(n)])).toEqual([
+      ["system.heartbeat", "standard"],
+      ["sources.fetch", "stately"],
+      ["sources.import", "standard"],
+    ]);
+  });
+});
 
 // Needs Postgres (docker compose locally, a service container in CI).
 describe.runIf(!!process.env.DATABASE_URL)("pg-boss queue round trip", () => {

@@ -10,6 +10,7 @@ import { type ActionResult, invalid } from "@/lib/workspaces/schemas";
 import { type ApiAdapterId, adapterReadiness, apiAdapters, isApiAdapter } from "./adapters";
 import {
   applyMapping,
+  cellOf,
   type ColumnMapping,
   columnMappingSchema,
   detectFormat,
@@ -207,7 +208,8 @@ export type ImportPreview = {
   format: ImportFormat;
   columns: string[];
   totalRows: number;
-  sampleRows: Record<string, string>[];
+  /** First rows as cells in `columns` order (arrays: parsed rows have no prototype and can't cross to the client). */
+  sampleRows: string[][];
   mapping: ColumnMapping;
   /** Mapping applied to every row. */
   result: {
@@ -285,7 +287,7 @@ export async function previewImport(ref: string, input: ImportInput, opts: Opts 
       format: file.format,
       columns: file.table.columns,
       totalRows: file.table.rows.length,
-      sampleRows: file.table.rows.slice(0, PREVIEW_ROWS),
+      sampleRows: file.table.rows.slice(0, PREVIEW_ROWS).map((row) => file.table.columns.map((c) => cellOf(row, c))),
       mapping,
       result: summarize(mapped),
     },

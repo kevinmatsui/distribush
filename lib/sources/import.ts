@@ -24,6 +24,22 @@ export class ImportParseError extends Error {
 
 export type ImportFormat = "csv" | "json";
 
+/**
+ * Rows are keyed by column names from an untrusted file, so they have no prototype: a "__proto__"
+ * column is an ordinary key and a "toString" or "constructor" column can't resolve to an inherited
+ * method. Read cells with cellOf(), which only returns own properties.
+ */
+function newRow(): Record<string, string> {
+  return Object.create(null) as Record<string, string>;
+}
+
+/** A row's own cell for a column, or "" (never an inherited Object.prototype member). */
+export function cellOf(row: Record<string, string>, column: string): string {
+  if (!Object.hasOwn(row, column)) return "";
+  const v = row[column];
+  return typeof v === "string" ? v : "";
+}
+
 // ---------------------------------------------------------------- CSV
 
 /** Pick the delimiter (comma, semicolon or tab) that occurs most in the header line, outside quotes. */
@@ -118,7 +134,7 @@ export function parseCsv(content: string): ImportTable {
   const columns = uniqueColumns(records[0]!);
   if (columns.length > IMPORT_MAX_COLUMNS) throw new ImportParseError(`Too many columns (max ${IMPORT_MAX_COLUMNS}).`);
   const rows = records.slice(1).map((rec) => {
-    const row: Record<string, string> = {};
+    const row = newRow();
     columns.forEach((c, idx) => (row[c] = rec[idx] ?? ""));
     return row;
   });
@@ -176,7 +192,7 @@ export function parseJson(content: string): ImportTable {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       throw new ImportParseError(`Item ${idx + 1} is not an object.`);
     }
-    const row: Record<string, string> = {};
+    const row = newRow();
     flatten(item, "", row, 0);
     for (const k of Object.keys(row)) {
       if (!seen.has(k)) {
@@ -288,7 +304,7 @@ export function applyMapping(table: ImportTable, mappingInput: ColumnMappingInpu
   }
   const cell = (row: Record<string, string>, f: MappableField) => {
     const col = mapping.columns[f];
-    return col ? (row[col] ?? "") : "";
+    return col ? cellOf(row, col) : "";
   };
 
   const errors: RowError[] = [];

@@ -193,6 +193,62 @@ describe.runIf(!!process.env.DATABASE_URL)("sources + ingestion (T07)", async ()
       }
     });
 
+    it("a second Run now while a run is queued doesn't queue another (real pg-boss queue)", async () => {
+      const [src] = await db
+        .insert(schema.sources)
+        .values({ workspaceId: A.ws.id, adapter: "reddit_api", name: "double-click", config: { subreddits: ["freelance"] } })
+        .returning();
+      const [other] = await db
+        .insert(schema.sources)
+        .values({ workspaceId: A.ws.id, adapter: "reddit_api", name: "other source", config: { subreddits: ["smallbusiness"] } })
+        .returning();
+      const saved = { ...process.env };
+      const boss = await getBoss();
+      const ids: string[] = [];
+      try {
+        Object.assign(process.env, REDDIT_ENV);
+        // Default enqueue: the real producer instance and the real queue policy.
+        const first = await svc.runSourceNow(A.ws.id, src!.id, as("editor"));
+        const second = await svc.runSourceNow(A.ws.id, src!.id, as("owner"));
+        const otherRun = await svc.runSourceNow(A.ws.id, other!.id, as("editor"));
+        expect(first).toMatchObject({ ok: true, data: { jobId: expect.any(String) } });
+        expect(second).toEqual({ ok: true, data: { jobId: null } });
+        // The key is per source: another source still queues.
+        expect(otherRun).toMatchObject({ ok: true, data: { jobId: expect.any(String) } });
+        for (const r of [first, otherRun]) if (r.ok && r.data.jobId) ids.push(r.data.jobId);
+
+        const audits = await db
+          .select()
+          .from(schema.auditLog)
+          .where(and(eq(schema.auditLog.entityId, src!.id), eq(schema.auditLog.action, "source.run_requested")));
+        expect(audits.map((a) => (a.data as { queued: boolean }).queued).sort()).toEqual([false, true]);
+
+        // While the first run is active, one more may queue (stately: one queued + one active per source).
+        const [active] = await boss.fetch("sources.fetch", { batchSize: 10 }).then((js) => js.filter((j) => j.id === ids[0]));
+        expect(active?.id).toBe(ids[0]);
+        const third = await svc.runSourceNow(A.ws.id, src!.id, as("editor"));
+        const fourth = await svc.runSourceNow(A.ws.id, src!.id, as("editor"));
+        expect(third).toMatchObject({ ok: true, data: { jobId: expect.any(String) } });
+        expect(fourth).toEqual({ ok: true, data: { jobId: null } });
+        if (third.ok && third.data.jobId) ids.push(third.data.jobId);
+      } finally {
+        process.env = saved;
+        // Leave nothing for other tests or a worker: these jobs would call Reddit.
+        if (ids.length) await boss.cancel("sources.fetch", ids);
+      }
+    });
+
+    it("queues sources.fetch with the stately policy, and repairs a queue created without it", async () => {
+      const { ensureQueues } = await import("@/lib/jobs/boss");
+      const boss = await getBoss();
+      expect((await boss.getQueue("sources.fetch"))?.policy).toBe("stately");
+      await boss.updateQueue("sources.fetch", { name: "sources.fetch", policy: "standard" });
+      expect((await boss.getQueue("sources.fetch"))?.policy).toBe("standard");
+      await ensureQueues(boss);
+      expect((await boss.getQueue("sources.fetch"))?.policy).toBe("stately");
+      expect((await boss.getQueue("sources.import"))?.policy).toBe("standard");
+    });
+
     it("Reddit fetch job stores signals from fixtures, dedupes by URL and records the run", async () => {
       const [src] = await db
         .insert(schema.sources)
@@ -315,6 +371,38 @@ describe.runIf(!!process.env.DATABASE_URL)("sources + ingestion (T07)", async ()
       const badFile = await svc.previewImport(A.ws.id, { fileName: "t.json", content: "{nope" }, as("editor"));
       expect(badFile).toMatchObject({ ok: false, error: expect.stringMatching(/valid JSON/) });
       expect((await signalsOf(A.ws.id)).length).toBe(before);
+    });
+
+    it("previews and imports a file whose columns are named __proto__/toString; the preview is plain data", async () => {
+      // Server action results must be plain objects/arrays (React rejects null-prototype objects).
+      const isPlainData = (v: unknown): boolean => {
+        if (v === null || typeof v !== "object") return typeof v !== "function";
+        if (v instanceof Date) return true;
+        const proto = Object.getPrototypeOf(v);
+        if (proto !== Object.prototype && proto !== Array.prototype) return false;
+        return Object.values(v).every(isPlainData);
+      };
+      const content = "__proto__,toString,url\nalice,hello,https://example.com/proto-1\n";
+      const preview = await svc.previewImport(A.ws.id, { fileName: "proto.csv", content }, as("editor"));
+      expect(preview.ok).toBe(true);
+      if (!preview.ok) return;
+      expect(preview.data.columns).toEqual(["__proto__", "toString", "url"]);
+      expect(preview.data.sampleRows).toEqual([["alice", "hello", "https://example.com/proto-1"]]);
+      expect(isPlainData(preview.data)).toBe(true);
+
+      const mapping = { columns: { url: "url", text: "toString", author: "__proto__" } };
+      const mapped = await svc.previewImport(A.ws.id, { fileName: "proto.csv", content, mapping }, as("editor"));
+      expect(mapped.ok && mapped.data.result.sample).toEqual([
+        expect.objectContaining({ url: "https://example.com/proto-1", text: "hello", author: "alice" }),
+      ]);
+      const enqueue = vi.fn(async () => "job-proto");
+      const started = await svc.startImport(A.ws.id, { fileName: "proto.csv", content, mapping }, { ...as("editor"), enqueue: enqueue as never });
+      expect(started).toMatchObject({ ok: true, data: { validRows: 1, errorCount: 0 } });
+      // The job re-parses the file text and stores the signal with the mapped prototype-named columns.
+      const payload = (enqueue.mock.calls[0] as unknown as [string, Record<string, unknown>])[1];
+      await expect(jobs.runImportJob(payload as never, vi.fn())).resolves.toMatchObject({ status: "ok", inserted: 1 });
+      const [stored] = (await signalsOf(A.ws.id)).filter((s) => s.url === "https://example.com/proto-1");
+      expect(stored).toMatchObject({ text: "hello", author: "alice" });
     });
 
     it("refuses an import where no row is valid", async () => {
