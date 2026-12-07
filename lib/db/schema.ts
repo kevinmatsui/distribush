@@ -665,13 +665,22 @@ export const threads = pgTable(
     platform: platformEnum("platform").notNull(),
     url: text("url").notNull(),
     title: text("title").notNull().default(""),
+    /** 0..1, AI-scored: how clearly the author asks for what the product does (T21). */
     intentScore: real("intent_score").notNull().default(0),
+    /** The AI's one-line reason for the intent score (T21). */
+    intentReason: text("intent_reason").notNull().default(""),
+    /** Draft for the owner to copy and post by hand; always carries an affiliation disclosure (T21). Never posted by the app. */
     draftReply: text("draft_reply").notNull().default(""),
+    draftedAt: timestamp("drafted_at", { withTimezone: true }),
     status: threadStatusEnum("status").notNull().default("new"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [unique("threads_workspace_url").on(t.workspaceId, t.url)],
+  (t) => [
+    unique("threads_workspace_url").on(t.workspaceId, t.url),
+    check("threads_intent_range", sql`${t.intentScore} >= 0 and ${t.intentScore} <= 1`),
+    index("threads_workspace_status_intent_idx").on(t.workspaceId, t.status, t.intentScore),
+  ],
 );
 
 // ---------- measurement ----------

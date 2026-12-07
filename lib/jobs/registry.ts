@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { conversationsFindJobSchema, runConversationsFindJob } from "@/lib/conversations/jobs";
 import { RADAR_WEEKLY_CRON, radarRunJobSchema, radarWeeklyJobSchema, runRadarJob, runRadarWeeklyJob } from "@/lib/radar/jobs";
 import { fetchJobSchema, importJobSchema, runImportJob, runSourceFetchJob } from "@/lib/sources/jobs";
 
@@ -71,6 +72,17 @@ export const jobs = {
     policy: "stately",
     handler: async (payload, ctx) => {
       await runRadarJob(payload, ctx.log);
+    },
+  }),
+  /**
+   * Conversation finder (T21): search Reddit (official API, read-only) and imported signals, score intent,
+   * draft disclosed replies. Never posts. Sent with singletonKey = workspace id.
+   */
+  "conversations.find": defineJob({
+    schema: conversationsFindJobSchema,
+    policy: "stately",
+    handler: async (payload, ctx) => {
+      await runConversationsFindJob(payload, ctx.log);
     },
   }),
 } as const;
