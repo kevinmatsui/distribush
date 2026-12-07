@@ -331,6 +331,15 @@ export const complaints = pgTable(
   ],
 );
 
+export type FormatWeeklyScore = {
+  week: string;
+  score: number;
+  growth?: number | null;
+  perf?: number;
+  n?: number;
+  scored?: number;
+};
+
 export const formats = pgTable(
   "formats",
   {
@@ -344,16 +353,52 @@ export const formats = pgTable(
     hookPattern: text("hook_pattern").notNull().default(""),
     sound: text("sound"),
     exampleSignalIds: jsonb("example_signal_ids").$type<string[]>().notNull().default([]),
-    /** [{week: "2026-W49", score: 1.4, growth: 0.2}] */
-    weeklyScores: jsonb("weekly_scores")
-      .$type<{ week: string; score: number; growth?: number }[]>()
-      .notNull()
-      .default([]),
+    /** [{week: "2026-W49", score: 1.4, growth: 0.2, perf: 1.1, n: 4, scored: 4}] (lib/radar/scoring.ts) */
+    weeklyScores: jsonb("weekly_scores").$type<FormatWeeklyScore[]>().notNull().default([]),
     currentScore: doublePrecision("current_score").notNull().default(0),
+    /** Radar clustering key "<platform>:<format_type>:<pattern-slug>" (T09). Null for library entries. */
+    clusterKey: text("cluster_key"),
+    /** ISO week that current_score refers to (T09). */
+    scoredWeek: text("scored_week"),
+    /** Rising in scored_week (T09). */
+    rising: boolean("rising").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("formats_workspace_score_idx").on(t.workspaceId, t.currentScore)],
+  (t) => [
+    index("formats_workspace_score_idx").on(t.workspaceId, t.currentScore),
+    uniqueIndex("formats_workspace_cluster_key")
+      .on(t.workspaceId, t.clusterKey)
+      .where(sql`${t.clusterKey} is not null`),
+  ],
+);
+
+/**
+ * What the format radar's AI extraction found in one short-form signal (T09). One row per analysed
+ * signal; `format_id` is the cluster it was assigned to.
+ */
+export const signalFormats = pgTable(
+  "signal_formats",
+  {
+    signalId: uuid("signal_id")
+      .primaryKey()
+      .references(() => signals.id, { onDelete: "cascade" }),
+    workspaceId: workspaceId(),
+    formatId: uuid("format_id").references(() => formats.id, { onDelete: "set null" }),
+    /** The opening line or spoken hook. */
+    hook: text("hook").notNull().default(""),
+    formatType: formatTypeEnum("format_type").notNull().default("other"),
+    structure: text("structure").notNull().default(""),
+    /** Sound or track, only if the signal names one. */
+    sound: text("sound"),
+    /** Short reusable pattern label the cluster key is built from. */
+    pattern: text("pattern").notNull().default(""),
+    /** Generalised hook, e.g. "POV: you finally ___". */
+    hookTemplate: text("hook_template").notNull().default(""),
+    promptVersion: integer("prompt_version").notNull(),
+    extractedAt: timestamp("extracted_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("signal_formats_workspace_format_idx").on(t.workspaceId, t.formatId)],
 );
 
 export const angles = pgTable(

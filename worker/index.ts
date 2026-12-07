@@ -1,5 +1,5 @@
-import { getBoss, stopBoss } from "@/lib/jobs/boss";
-import { jobNames, runJob } from "@/lib/jobs/registry";
+import { getBoss, registerSchedules, stopBoss } from "@/lib/jobs/boss";
+import { jobNames, jobSchedules, runJob } from "@/lib/jobs/registry";
 import { loadEnvForScripts } from "@/lib/load-env";
 
 async function main() {
@@ -16,7 +16,11 @@ async function main() {
     });
   }
 
+  await registerSchedules(boss);
+  const schedules = jobSchedules().map((s) => `${s.name} (${s.schedule.cron} UTC)`);
+
   console.log(`[worker] listening on ${jobNames.length} queue(s): ${jobNames.join(", ")}`);
+  if (schedules.length) console.log(`[worker] schedules: ${schedules.join(", ")}`);
 
   const shutdown = async (signal: string) => {
     console.log(`[worker] ${signal} received, stopping`);
