@@ -34,5 +34,5 @@ jobs:
               case "$LABELS" in *security-sensitive*) echo "#$NUM security-sensitive, held for owner"; continue;; esac
             fi
             echo "Queueing auto-merge for #$NUM (waits for required CI checks)"
-            gh pr merge "$NUM" --squash --auto --delete-branch
+            gh pr merge "$NUM" --squash --auto --delete-branch || echo "#$NUM already merging or not ready yet; skipping"
           done
