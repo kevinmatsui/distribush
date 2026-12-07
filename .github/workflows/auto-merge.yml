@@ -3,6 +3,10 @@ name: auto-merge
 on:
   pull_request:
     types: [labeled, synchronize]
+  # Re-check as soon as CI finishes, so a review-passed PR merges right after it goes green.
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
   schedule:
     - cron: "23 * * * *"
 
@@ -26,13 +30,20 @@ jobs:
           LEVEL=$(grep -E '^level:' ops/autonomy.yaml | awk '{print $2}')
           echo "Autonomy level: $LEVEL"
           [ "$LEVEL" -ge 1 ] || { echo "Level 0: owner merges."; exit 0; }
-          gh pr list --label bot --label review-passed --state open --json number,labels,isDraft \
-            --jq '.[] | select(.isDraft | not) | [.number, ([.labels[].name] | join(","))] | @tsv' |
-          while IFS=$'\t' read -r NUM LABELS; do
+          gh pr list --label bot --label review-passed --state open --json number,labels,isDraft,headRefOid \
+            --jq '.[] | select(.isDraft | not) | [.number, ([.labels[].name] | join(",")), .headRefOid] | @tsv' |
+          while IFS=$'\t' read -r NUM LABELS SHA; do
             case "$LABELS" in *blocked*|*needs-fix*) echo "#$NUM held"; continue;; esac
             if [ "$LEVEL" -eq 1 ]; then
               case "$LABELS" in *security-sensitive*) echo "#$NUM security-sensitive, held for owner"; continue;; esac
             fi
-            echo "Queueing auto-merge for #$NUM (waits for required CI checks)"
-            gh pr merge "$NUM" --squash --auto --delete-branch || echo "#$NUM already merging or not ready yet; skipping"
+            # Gate on green CI for the exact head commit ourselves: without branch protection,
+            # `gh pr merge --auto` merges immediately, before CI has finished.
+            CI=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs?check_name=ci" \
+              --jq '[.check_runs[] | .conclusion] | if length == 0 then "missing" elif all(. == "success") then "success" else (map(. // "pending") | join(",")) end' </dev/null)
+            if [ "$CI" != "success" ]; then echo "#$NUM ci on $SHA is '$CI'; waiting"; continue; fi
+            echo "Merging #$NUM (ci green on $SHA)"
+            # </dev/null: gh must not swallow the loop's stdin (the remaining PR list).
+            gh pr merge "$NUM" --squash --auto --delete-branch --match-head-commit "$SHA" </dev/null \
+              || echo "#$NUM already merging or not ready yet; skipping"
           done
