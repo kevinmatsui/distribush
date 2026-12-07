@@ -1,4 +1,5 @@
 import type { CompleteRequest } from "../types";
+import { mockDraftThreadReply, mockRankConversations } from "./mock-conversations";
 import { mockExtractFormats } from "./mock-extract-formats";
 
 /**
@@ -13,4 +14,6 @@ export const MOCK_FIXTURES: Record<string, string | ((req: CompleteRequest) => s
     topics: ["reliability", "workflow"],
   }),
   "extract-formats": mockExtractFormats,
+  "rank-conversations": mockRankConversations,
+  "draft-thread-reply": mockDraftThreadReply,
 };

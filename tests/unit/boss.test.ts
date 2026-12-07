@@ -22,6 +22,7 @@ describe("pg-boss roles", () => {
       ["sources.import", "standard"],
       ["radar.weekly", "singleton"],
       ["radar.run", "stately"],
+      ["conversations.find", "stately"],
     ]);
   });
 
