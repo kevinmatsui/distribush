@@ -162,6 +162,8 @@ export async function getConversations(ref: string, opts: Opts & { status?: stri
 
 export type ConversationsOverview = Awaited<ReturnType<typeof getConversations>>;
 
+const DEDUPED = Symbol("conversations.run_deduped");
+
 /** Queue a finder run. Editors and owners. `jobId` is null if a run for this workspace is already queued. */
 export async function requestFinderRun(ref: string, input: unknown, opts: Opts = {}): Promise<ActionResult<{ jobId: string | null }>> {
   const ctx = await requireWorkspace(ref, { cookies: opts.cookies, minRole: "editor" });
@@ -173,12 +175,24 @@ export async function requestFinderRun(ref: string, input: unknown, opts: Opts =
 
   const enqueue = opts.enqueue ?? defaultEnqueue;
   const entry = { workspaceId: ctx.workspace.id, actorUserId: ctx.user.id, entityType: "workspace", entityId: ctx.workspace.id };
-  // Audited BEFORE sending, so the worker's result entry is always newer than the request it served.
-  await getDb().insert(auditLog).values({ ...entry, action: "conversations.run_requested", data: { ...request } });
-  let jobId: string | null;
+  // The request is audited in the same transaction as the enqueue: its created_at is taken before sending, so
+  // the worker's result entry is always newer than the request it served, and it is rolled back when the
+  // enqueue is deduped (a run is already queued) or fails, so the form never shows a request that wasn't queued.
+  let jobId: string | null = null;
   try {
-    jobId = await enqueue("conversations.find", { workspaceId: ctx.workspace.id, request }, { singletonKey: ctx.workspace.id });
+    await getDb().transaction(async (tx) => {
+      await tx.insert(auditLog).values({ ...entry, action: "conversations.run_requested", data: { ...request } });
+      jobId = await enqueue("conversations.find", { workspaceId: ctx.workspace.id, request }, { singletonKey: ctx.workspace.id });
+      if (!jobId) throw DEDUPED;
+    });
   } catch (err) {
+    if (err === DEDUPED) {
+      // Not a new request: the already-queued run covers it. Recorded as such, not as conversations.run_requested.
+      await getDb()
+        .insert(auditLog)
+        .values({ ...entry, action: "conversations.run_deduped", data: { ...request } });
+      return { ok: true, data: { jobId: null } };
+    }
     await getDb()
       .insert(auditLog)
       .values({ ...entry, action: "conversations.failed", data: { error: "The search could not be queued. Try again." } });

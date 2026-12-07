@@ -15,21 +15,10 @@ const UNSAFE_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g;
 
 const APOS = "(?:'|’)";
 
-/** Phrases that state the writer's affiliation. */
-const AFFILIATION_RE = new RegExp(
-  [
-    `\\b(?:i${APOS}m|i am)\\s+(?:the\\s+|a\\s+|one of the\\s+)?(?:co-?)?founders?\\b`,
-    `\\bi\\s+(?:co-?)?founded\\b`,
-    `\\bi\\s+(?:built|made|created|run|work on|work at|work for)\\b`,
-    `\\bdisclosure\\b`,
-  ].join("|"),
-  "i",
-);
-
-/** Any negation in the same sentence makes it not count as a disclosure (e.g. "I'm not the founder of X"). */
-const NEGATION_RE = new RegExp(`\\b(?:not|no|never|nor|without)\\b|n${APOS}t\\b`, "i");
-
-/** Statements that deny or hide the affiliation, or pose as an unaffiliated customer. */
+/**
+ * Generic statements that deny or hide the affiliation, or pose as an unaffiliated, satisfied customer. These
+ * are discarded whatever product they mention: a founder's reply has no business saying them.
+ */
 const DENIAL_RES: RegExp[] = [
   /\bnot\s+(?:affiliated|associated|connected|related|sponsored|paid)\b/i,
   /\bnot\s+(?:the\s+|a\s+|an\s+)?(?:co-?founder|founder|owner|employee|maker|creator|developer)s?\b/i,
@@ -39,17 +28,46 @@ const DENIAL_RES: RegExp[] = [
   new RegExp(`\\b(?:don${APOS}t|do not|never)\\s+work\\s+(?:on|for|at|with)\\b`, "i"),
   /\b(?:happy|satisfied|long-?time|loyal|paying|real|actual)\s+(?:customer|user|client)\b/i,
   new RegExp(`\\b(?:i${APOS}m|i am)\\s+(?:just\\s+)?(?:a|an)\\s+(?:customer|user|client)\\b`, "i"),
+  // Testimonial language (SPEC security 4: no fake testimonials).
+  /\b(?:highly|strongly|totally|definitely|really)\s+recommend\b/i,
+  /\b(?:changed|transformed|saved)\s+my\s+(?:life|business|sanity)\b/i,
+  /\b(?:worked|works)\s+(?:great|wonders|perfectly)\s+for\s+(?:me|us)\b/i,
 ];
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-function productRe(productName: string): RegExp {
-  // Not part of a longer word: "Invoicely" doesn't match "Invoicelyzer".
-  return new RegExp(`(?<![\\p{L}\\p{N}])${escapeRe(productName.trim())}(?![\\p{L}\\p{N}])`, "iu");
+/** The product name as a regex source, not part of a longer word: "Invoicely" doesn't match "Invoicelyzer". */
+function productSrc(productName: string): string {
+  return `(?<![\\p{L}\\p{N}])${escapeRe(productName.trim())}(?![\\p{L}\\p{N}])`;
 }
 
-function sentences(text: string): string[] {
-  return text.split(/(?<=[.!?])\s+|\n+/).filter((s) => s.trim());
+/**
+ * First-person usage, duration, switching or recommendation claims about the product: the writer posing as a
+ * customer of their own product ("I've been using Invoicely", "I switched to Invoicely", "Invoicely saves me
+ * hours"). Discarded, never stored: prepending a disclosure would still leave an invented testimonial.
+ */
+function customerPosingRes(productName: string): RegExp[] {
+  const P = productSrc(productName);
+  const I = `\\b(?:i|we)(?:${APOS}ve|${APOS}d|\\s+have|\\s+had)?`;
+  const SOME = "(?:[\\p{L}\\p{N}'’-]+\\s+){0,3}?"; // a few words in between, same sentence
+  return [
+    // "I use / I've been using / we started using / I rely on / I tried / I signed up for / I pay for <P>"
+    `${I}\\s+(?:also\\s+|still\\s+|always\\s+|personally\\s+|just\\s+)?(?:been\\s+|started\\s+|began\\s+|switched\\s+to\\s+|moved\\s+to\\s+)?(?:us(?:e|ed|ing)|rel(?:y|ied|ying)\\s+on|tr(?:y|ied|ying)|pa(?:y|id|ying)\\s+for|sign(?:ed)?\\s+up\\s+(?:for|with)|subscrib(?:e|ed)\\s+to|love|loved|swear\\s+by)\\s+${SOME}${P}`,
+    // "I switched / moved / migrated (over) to <P>", "I made the switch to <P>"
+    `${I}\\s+(?:switched|moved|migrated|changed|converted)\\s+(?:over\\s+)?(?:\\w+\\s+){0,3}?to\\s+${SOME}${P}`,
+    `\\b(?:made|make|making)\\s+the\\s+(?:switch|move|jump)\\s+to\\s+${SOME}${P}`,
+    // "I run my whole shop on <P>", "I created an account on <P>"
+    `${I}\\s+(?:run|ran|manage|managed|do|did|handle|handled|keep|kept)\\s+(?:my|our)\\s+${SOME}(?:on|with|in|through)\\s+${P}`,
+    `${I}\\s+(?:created|opened|made|set\\s+up|have)\\s+(?:an?\\s+|my\\s+|our\\s+)?(?:account|subscription|plan)\\s+(?:on|with|at|for)\\s+${P}`,
+    // "<P> saves me hours", "<P> changed my life", "<P> handles our reminders", "since switching to <P>"
+    `${P}\\s+(?:\\w+\\s+){0,2}?(?:saves?|saved|changed|transformed|cut|helps?|helped|handles?|handled|has\\s+been|made|makes)\\s+(?:\\w+\\s+){0,2}?(?:me|us|my|our)\\b`,
+    `\\b(?:since|after|before)\\s+(?:i\\s+|we\\s+)?(?:switching|switched|moving|moved|starting|started|using)\\s+(?:to\\s+|using\\s+)?${P}`,
+    `\\b(?:as\\s+an?|fellow)\\s+${P}\\s+(?:user|customer|subscriber)\\b`,
+  ].map((src) => new RegExp(src, "iu"));
+}
+
+function normalizeApostrophes(s: string): string {
+  return s.replace(/’/g, "'");
 }
 
 /** The standard line we add when a reply has no valid disclosure. */
@@ -58,18 +76,27 @@ export function disclosureLine(productName: string): string {
 }
 
 /**
- * True when one sentence names the product AND states the writer's affiliation, without any negation in that
- * sentence. Deliberately strict: when in doubt, the standard line is added.
+ * True only when the reply contains the exact standard disclosure line for this product, on a line of its own
+ * (a curly apostrophe is accepted). Deliberately strict (SPEC security 3/4): looser wording such as "I run my
+ * shop on <P>" or "Full disclosure, <P> changed my life" is not a disclosure, so the standard line is added.
  */
 export function hasAffiliationDisclosure(text: string, productName: string): boolean {
   if (!productName.trim()) return false;
-  const product = productRe(productName);
-  return sentences(text).some((s) => product.test(s) && AFFILIATION_RE.test(s) && !NEGATION_RE.test(s));
+  const line = disclosureLine(productName);
+  return normalizeApostrophes(text)
+    .split(/\r?\n/)
+    .some((l) => l.trim() === line);
 }
 
-/** True when the text denies or hides an affiliation, or poses as a customer. Such drafts are discarded. */
-export function deniesAffiliation(text: string, _productName?: string): boolean {
-  return DENIAL_RES.some((re) => re.test(text));
+/**
+ * True when the text denies or hides an affiliation, or poses as a customer of the product (usage, duration,
+ * switching or recommendation claims in the first person). Such drafts are discarded, never stored.
+ */
+export function deniesAffiliation(text: string, productName: string): boolean {
+  const t = normalizeApostrophes(text);
+  if (DENIAL_RES.some((re) => re.test(t))) return true;
+  if (!productName.trim()) return false;
+  return customerPosingRes(productName).some((re) => re.test(t));
 }
 
 /** Prepend the standard disclosure line unless the text already has a valid one. */

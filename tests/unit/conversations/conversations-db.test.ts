@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -75,8 +75,8 @@ describe.runIf(!!process.env.DATABASE_URL)("conversation finder (T21)", async ()
   const aiFor = (provider = new MockProvider(), capMicroUsd = 1_000_000_000) =>
     createAiClient({ provider, config: { provider: "mock", model: MOCK_MODEL, monthlyCapMicroUsd: capMicroUsd }, retry: { maxAttempts: 1 } });
 
-  async function product(workspaceId: string, name: string, wedge = "Sends polite payment reminders until the client pays.") {
-    const [p] = await db.insert(schema.products).values({ workspaceId, name, wedge }).returning({ id: schema.products.id });
+  async function product(workspaceId: string, name: string, wedge = "Sends polite payment reminders until the client pays.", brandId?: string) {
+    const [p] = await db.insert(schema.products).values({ workspaceId, name, wedge, brandId }).returning({ id: schema.products.id });
     return p!.id;
   }
 
@@ -110,7 +110,7 @@ describe.runIf(!!process.env.DATABASE_URL)("conversation finder (T21)", async ()
     await fx.member(A.ws.id, users.outsider.id, "owner");
     await fx.member(B.ws.id, users.other.id, "owner");
     for (const k of Object.keys(emails) as (keyof typeof emails)[]) tokens[k] = await fx.session(users[k].id);
-    productA = await product(A.ws.id, "Invoicely");
+    productA = await product(A.ws.id, "Invoicely", undefined, A.brand.id);
     productB = await product(B.ws.id, "Bproduct");
     await db.update(schema.brands).set({ voice: "Plain and friendly", approvedClaims: ["Sends reminders automatically"] }).where(eq(schema.brands.id, A.brand.id));
 
@@ -253,13 +253,83 @@ describe.runIf(!!process.env.DATABASE_URL)("conversation finder (T21)", async ()
       expect(r).toMatchObject({ reddit: "not_configured", scored: 2, drafted: 1 });
       expect(r.warnings).toEqual([
         "Reddit isn't configured (set REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET, REDDIT_USER_AGENT); only imported signals were searched.",
-        "A drafted reply was discarded because it hid or denied the founder's affiliation; it is redrafted next run.",
+        "A drafted reply was discarded because it hid or denied the founder's affiliation or posed as a customer; it is redrafted next run.",
       ]);
       const rows = await threadsOf(C.ws.id);
       const drafted = rows.filter((x) => x.draftReply);
       expect(drafted).toHaveLength(1);
       expect(drafted[0]!.draftReply).toBe("Disclosure: I'm the founder of Paydash.\n\nSet reminders at 3, 7 and 14 days. Paydash can automate it.");
       expect(rows.filter((x) => !x.draftReply)).toHaveLength(1);
+    });
+  });
+
+  describe("brand context and owner actions during a run", () => {
+    it("a product without its own brand gets no brand voice or claims (never another brand's)", async () => {
+      const K = await fx.workspace("T21 no brand");
+      await db.update(schema.brands).set({ voice: "Other voice", approvedClaims: ["Other brand claim"] }).where(eq(schema.brands.id, K.brand.id));
+      const pid = await product(K.ws.id, "Brandless");
+      await seed(K.ws.id, [{ key: "k1", text: "Any invoice app you recommend?" }]);
+      const p = new MockProvider();
+      const r = await runFinder(K.ws.id, { productId: pid, keywords: ["invoice"], subreddits: [] }, { ai: aiFor(p), env: {}, now: () => NOW });
+      expect(r).toMatchObject({ scored: 1, drafted: 1 });
+      const draft = p.calls.find((c) => c.promptName === "draft-thread-reply")!.messages[0]!.content;
+      expect(draft).toContain('"approvedClaims":[]');
+      expect(draft).not.toContain("Other brand claim");
+      expect(draft).not.toContain("Other voice");
+    });
+
+    it("does not draft a thread the owner skipped while the run was drafting", async () => {
+      const S = await fx.workspace("T21 skipped mid-run");
+      const pid = await product(S.ws.id, "Skippy");
+      await seed(S.ws.id, [{ key: "s1", text: "Any invoice app you recommend?" }]);
+      class SkipWhileDrafting extends MockProvider {
+        override async complete(req: Parameters<MockProvider["complete"]>[0]) {
+          if (req.promptName === "draft-thread-reply") {
+            await db.update(schema.threads).set({ status: "skipped" }).where(eq(schema.threads.workspaceId, S.ws.id));
+          }
+          return super.complete(req);
+        }
+      }
+      const r = await runFinder(S.ws.id, { productId: pid, keywords: ["invoice"], subreddits: [] }, { ai: aiFor(new SkipWhileDrafting()), env: {}, now: () => NOW });
+      expect(r).toMatchObject({ scored: 1, drafted: 0 });
+      const rows = await threadsOf(S.ws.id);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ status: "skipped", draftReply: "", draftedAt: null });
+    });
+
+    it("discards drafts that pose as a customer of the product (none are stored)", async () => {
+      const T = await fx.workspace("T21 posing");
+      const pid = await product(T.ws.id, "Paydash");
+      await seed(T.ws.id, [
+        { key: "t1", text: "Is there an invoice tool that does reminders?" },
+        { key: "t2", text: "Looking for an invoice app recommendation" },
+        { key: "t3", text: "Which invoice app do you use?" },
+      ]);
+      const replies = [
+        "I've been using Paydash for two years, highly recommend.",
+        "I made the switch to Paydash last year, totally worth it.",
+        "Full disclosure, Paydash changed my life.",
+      ];
+      let n = 0;
+      const p = new MockProvider({ responses: { "draft-thread-reply": () => JSON.stringify({ reply: replies[n++ % replies.length] }) } });
+      const r = await runFinder(T.ws.id, { productId: pid, keywords: ["invoice"], subreddits: [] }, { ai: aiFor(p), env: {}, now: () => NOW });
+      expect(r).toMatchObject({ scored: 3, drafted: 0 });
+      expect(r.warnings).toContain("A drafted reply was discarded because it hid or denied the founder's affiliation or posed as a customer; it is redrafted next run.");
+      expect((await threadsOf(T.ws.id)).every((x) => x.draftReply === "")).toBe(true);
+    });
+
+    it("re-checks stored drafts strictly at read time", async () => {
+      const R = await fx.workspace("T21 read-time");
+      const users = await db.select().from(schema.users).where(eq(schema.users.email, emails.other));
+      await fx.member(R.ws.id, users[0]!.id, "owner");
+      const pid = await product(R.ws.id, "Invoicely");
+      await seed(R.ws.id, [{ key: "r1", text: "Any invoice app you recommend?" }]);
+      await runFinder(R.ws.id, { productId: pid, keywords: ["invoice"], subreddits: [] }, { ai: aiFor(), env: {}, now: () => NOW });
+      // A row written before this fix (or by hand) with only a loose "disclosure".
+      const loose = "I run my whole shop on Invoicely and it cut my invoicing time in half.";
+      await db.update(schema.threads).set({ draftReply: loose }).where(eq(schema.threads.workspaceId, R.ws.id));
+      const view = await svc.getConversations(R.ws.id, as("other"));
+      expect(view.threads[0]!.draftReply).toBe(`Disclosure: I'm the founder of Invoicely.\n\n${loose}`);
     });
   });
 
@@ -457,7 +527,30 @@ describe.runIf(!!process.env.DATABASE_URL)("conversation finder (T21)", async ()
       expect(again).toEqual({ ok: true, data: { jobId: null } });
       const r = await svc.getConversations(A.ws.id, as("viewer"));
       expect(r.lastRun).toMatchObject({ status: "queued" });
-      expect(r.lastRequest).toEqual({ productId: productA, keywords: ["invoice"], subreddits: [] });
+      // The deduped request was not queued: the form keeps showing the request that actually is.
+      expect(r.lastRequest).toEqual({ productId: productA, keywords: ["invoice", "late payment"], subreddits: ["freelance"] });
+      const audit = await db
+        .select({ action: schema.auditLog.action, data: schema.auditLog.data })
+        .from(schema.auditLog)
+        .where(and(eq(schema.auditLog.workspaceId, A.ws.id), inArray(schema.auditLog.action, ["conversations.run_requested", "conversations.run_deduped"])))
+        .orderBy(schema.auditLog.createdAt, schema.auditLog.id);
+      expect(audit).toEqual([
+        { action: "conversations.run_requested", data: { productId: productA, keywords: ["invoice", "late payment"], subreddits: ["freelance"] } },
+        { action: "conversations.run_deduped", data: { productId: productA, keywords: ["invoice"], subreddits: [] } },
+      ]);
+    });
+
+    it("a failed enqueue leaves no run_requested entry, only the failure", async () => {
+      const W = await fx.workspace("T21 enqueue fails");
+      const users = await db.select().from(schema.users).where(eq(schema.users.email, emails.other));
+      await fx.member(W.ws.id, users[0]!.id, "owner");
+      const pid = await product(W.ws.id, "Faily");
+      const enqueue = vi.fn(async () => {
+        throw new Error("queue down");
+      }) as unknown as typeof noEnqueue;
+      await expect(svc.requestFinderRun(W.ws.id, { productId: pid, keywords: ["invoice"], subreddits: [] }, { ...as("other"), enqueue })).rejects.toThrow("queue down");
+      const audit = await db.select({ action: schema.auditLog.action }).from(schema.auditLog).where(eq(schema.auditLog.workspaceId, W.ws.id));
+      expect(audit.map((a) => a.action)).toEqual(["conversations.failed"]);
     });
 
     it("the real stately queue keeps one queued search per workspace; the worker runs it", async () => {

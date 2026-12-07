@@ -263,7 +263,8 @@ async function draftReplies(
     .from(brands)
     .where(eq(brands.workspaceId, workspaceId))
     .orderBy(asc(brands.createdAt), asc(brands.id));
-  const brandFor = (id: string | null) => brandRows.find((b) => b.id === id) ?? brandRows[0];
+  // Only the product's own brand: never borrow another brand's voice or approved claims.
+  const brandFor = (id: string | null) => (id ? brandRows.find((b) => b.id === id) : undefined);
 
   let drafted = 0;
   for (const t of todo) {
@@ -298,15 +299,17 @@ async function draftReplies(
     // SPEC security 3/4: the disclosure is guaranteed here, not trusted to the model.
     const final = finalizeDraftReply(reply, t.productName);
     if (!final.ok) {
-      const msg = "A drafted reply was discarded because it hid or denied the founder's affiliation; it is redrafted next run.";
+      const msg = "A drafted reply was discarded because it hid or denied the founder's affiliation or posed as a customer; it is redrafted next run.";
       if (!warnings.includes(msg)) warnings.push(msg);
       continue;
     }
     const updated = await db
       .update(threads)
       .set({ draftReply: final.text, draftedAt: now() })
-      // Only if still untouched: the owner may have skipped it meanwhile.
-      .where(and(eq(threads.id, t.id), eq(threads.workspaceId, workspaceId), eq(threads.draftReply, "")))
+      // Only if still untouched: the owner may have skipped or replied to it meanwhile.
+      .where(
+        and(eq(threads.id, t.id), eq(threads.workspaceId, workspaceId), eq(threads.status, "new"), eq(threads.draftReply, "")),
+      )
       .returning({ id: threads.id });
     drafted += updated.length;
   }

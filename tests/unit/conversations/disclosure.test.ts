@@ -21,13 +21,10 @@ describe("affiliation disclosure", () => {
 
   it.each([
     "Disclosure: I'm the founder of Invoicely.",
-    "Full disclosure, I built Invoicely so I'm biased.",
-    "I am the co-founder of invoicely, happy to answer questions.",
-    "(I founded Invoicely.)",
-    "I’m one of the founders of Invoicely.",
-    "I work on Invoicely, so take this with a grain of salt.",
-    "Hi!\n\nTry a reminder schedule.\n\nDisclosure: I made Invoicely.",
-  ])("accepts a real disclosure: %s", (text) => {
+    "Disclosure: I’m the founder of Invoicely.",
+    "Hi!\n\nTry a reminder schedule.\n\nDisclosure: I'm the founder of Invoicely.",
+    "Disclosure: I'm the founder of Invoicely.\n\nTry a reminder schedule.",
+  ])("accepts only the exact standard disclosure line: %s", (text) => {
     expect(hasAffiliationDisclosure(text, P)).toBe(true);
   });
 
@@ -40,8 +37,88 @@ describe("affiliation disclosure", () => {
     ["negated founder", "I'm not the founder of Invoicely, just a user."],
     ["negated work", "I don't work on Invoicely."],
     ["product is a substring of another word", "Disclosure: I'm the founder of Invoicelyzer."],
-  ])("rejects %s", (_label, text) => {
+    ["the standard line buried in a sentence", "Not really. Disclosure: I'm the founder of Invoicely. Just kidding."],
+    ["another product's line", "Disclosure: I'm the founder of Paydash."],
+    // Review round 1: looser "affiliation" wording that is not a disclosure (SPEC security 3/4).
+    ["free-floating 'run'", "I run my whole shop on Invoicely and it cut my invoicing time in half."],
+    ["free-floating 'made'", "I made the switch to Invoicely last year, totally worth it."],
+    ["bare 'disclosure' token", "Full disclosure, Invoicely changed my life."],
+    ["'work at' something else", "I work at a bakery and Invoicely saves me hours."],
+    ["'work at' something else, no testimonial verb", "I work at a bakery and Invoicely handles our reminders."],
+    ["'created' an account", "I created an account on Invoicely and it worked great for me as a freelancer."],
+    ["looser founder wording", "Full disclosure, I built Invoicely so I'm biased."],
+    ["co-founder wording", "I am the co-founder of invoicely, happy to answer questions."],
+    ["'I work on'", "I work on Invoicely, so take this with a grain of salt."],
+  ])("is not a disclosure: %s", (_label, text) => {
     expect(hasAffiliationDisclosure(text, P)).toBe(false);
+  });
+
+  it.each([
+    "I run my whole shop on Invoicely and it cut my invoicing time in half.",
+    "I made the switch to Invoicely last year, totally worth it.",
+    "Full disclosure, Invoicely changed my life.",
+    "I work at a bakery and Invoicely saves me hours.",
+    "I work at a bakery and Invoicely handles our reminders.",
+    "I created an account on Invoicely and it worked great for me as a freelancer.",
+    "Full disclosure, I built Invoicely so I'm biased.",
+    "I work on Invoicely, so take this with a grain of salt.",
+  ])("finalizeDraftReply never stores the bypass without the standard line: %s", (text) => {
+    const r = finalizeDraftReply(text, P);
+    if (r.ok) {
+      expect(r.disclosureAdded).toBe(true);
+      expect(r.text.startsWith(`${disclosureLine(P)}\n\n`)).toBe(true);
+      expect(hasAffiliationDisclosure(r.text, P)).toBe(true);
+    } else {
+      expect(r.reason).toBe("denies_affiliation");
+    }
+  });
+
+  it("the read-time re-check (ensureDisclosure) uses the same strict rule", () => {
+    for (const text of [
+      "I run my whole shop on Invoicely and it cut my invoicing time in half.",
+      "Full disclosure, Invoicely changed my life.",
+      "I work at a bakery and Invoicely handles our reminders.",
+    ]) {
+      expect(ensureDisclosure(text, P)).toEqual({ text: `${disclosureLine(P)}\n\n${text}`, added: true });
+    }
+  });
+
+  it.each([
+    "I've been using Invoicely for two years, highly recommend.",
+    "I’ve been using Invoicely since 2022.",
+    "I switched to Invoicely and never looked back.",
+    "We switched over to Invoicely last spring.",
+    "I use Invoicely for all my clients.",
+    "I made the switch to Invoicely last year, totally worth it.",
+    "I run my whole shop on Invoicely and it cut my invoicing time in half.",
+    "I work at a bakery and Invoicely saves me hours.",
+    "I work at a bakery and Invoicely handles our reminders.",
+    "I created an account on Invoicely and it worked great for me as a freelancer.",
+    "Full disclosure, Invoicely changed my life.",
+    "Highly recommend it for freelancers.",
+    "Since switching to Invoicely my clients pay on time.",
+    "As an Invoicely user, I can say the reminders work.",
+    "Disclosure: I'm the founder of Invoicely.\n\nI've been using Invoicely for two years.",
+  ])("discards first-person customer-posing claims: %s", (text) => {
+    expect(deniesAffiliation(text, P)).toBe(true);
+    expect(finalizeDraftReply(text, P)).toEqual({ ok: false, reason: "denies_affiliation" });
+  });
+
+  it("customer-posing checks use the product name", () => {
+    expect(deniesAffiliation("I switched to Invoicely last year.", P)).toBe(true);
+    // Switching to something else is not a claim about the product.
+    expect(deniesAffiliation("I switched to weekly reminders last year.", P)).toBe(false);
+    expect(deniesAffiliation("I use Paydash for my invoices.", P)).toBe(false);
+    expect(deniesAffiliation("I use Paydash for my invoices.", "Paydash")).toBe(true);
+  });
+
+  it.each([
+    "Been there. Send reminders on a fixed schedule.\n\nIf you'd rather not do it by hand, Invoicely does this: automated reminders.\n\nDisclosure: I'm the founder of Invoicely.",
+    "I built Invoicely for exactly this. Set reminders at 3, 7 and 14 days.",
+    "You can use Invoicely to automate the reminders.",
+    "I'm not sure what you need, but I'm the founder of Invoicely.",
+  ])("does not discard an honest founder reply: %s", (text) => {
+    expect(deniesAffiliation(text, P)).toBe(false);
   });
 
   it("ensureDisclosure leaves a disclosed reply as is", () => {
@@ -91,8 +168,13 @@ describe("affiliation disclosure", () => {
     });
 
     it("keeps paragraph breaks", () => {
-      const r = finalizeDraftReply("Para one.\n\nPara two.\n\nDisclosure: I built Invoicely.", P);
-      expect(r).toEqual({ ok: true, text: "Para one.\n\nPara two.\n\nDisclosure: I built Invoicely.", disclosureAdded: false });
+      const r = finalizeDraftReply("Para one.\n\nPara two.\n\nDisclosure: I'm the founder of Invoicely.", P);
+      expect(r).toEqual({ ok: true, text: "Para one.\n\nPara two.\n\nDisclosure: I'm the founder of Invoicely.", disclosureAdded: false });
+    });
+
+    it("adds the standard line to a looser self-written disclosure", () => {
+      const r = finalizeDraftReply("Para one.\n\nDisclosure: I built Invoicely.", P);
+      expect(r).toEqual({ ok: true, text: "Disclosure: I'm the founder of Invoicely.\n\nPara one.\n\nDisclosure: I built Invoicely.", disclosureAdded: true });
     });
 
     it("rejects empty replies and replies that deny or hide the affiliation", () => {
