@@ -17,6 +17,8 @@ export default defineConfig({
     include: ["tests/unit/**/*.test.ts", "lib/**/*.test.ts"],
     exclude: ["node_modules", "e2e/**"],
     globalSetup: ["tests/global-setup.ts"],
+    // next-auth imports "next/server" without an extension; let Vite resolve it instead of Node's ESM loader.
+    server: { deps: { inline: ["next-auth"] } },
     // DB tests share one database; run files sequentially to keep them deterministic.
     fileParallelism: false,
   },

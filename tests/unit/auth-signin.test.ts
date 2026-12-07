@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authorizeSignIn, GENERIC_SENT_PATH } from "@/lib/auth/callbacks";
+import { AUTHJS_VERIFY_REQUEST_URL, authorizeSignIn, GENERIC_SENT_PATH } from "@/lib/auth/callbacks";
 import { makeSendVerificationRequest } from "@/lib/auth/email";
 import { requestMagicLink } from "@/lib/auth/magic-link";
 
@@ -23,9 +23,9 @@ describe("authorizeSignIn (Auth.js signIn callback)", () => {
     expect(authorizeSignIn({ email: "owner@example.com", verificationRequest: true }, ALLOW)).toBe(true);
   });
 
-  it("answers a non-allowlisted link request with the same generic page (no email is sent)", () => {
+  it("answers a non-allowlisted link request with Auth.js' own 'link sent' redirect (no email is sent)", () => {
     expect(authorizeSignIn({ email: "intruder@example.com", verificationRequest: true }, ALLOW)).toBe(
-      GENERIC_SENT_PATH,
+      AUTHJS_VERIFY_REQUEST_URL,
     );
   });
 
