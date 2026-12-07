@@ -296,10 +296,16 @@ export const signals = pgTable(
     metrics: jsonb("metrics").$type<Record<string, number>>().notNull().default({}),
     postedAt: timestamp("posted_at", { withTimezone: true }),
     capturedAt: timestamp("captured_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Competitor or product the signal is about (set by review imports, T08). Null = not tagged. */
+    subject: text("subject"),
+    /** Review star rating normalised to 0..5 (T08). Null for non-review signals. */
+    rating: real("rating"),
   },
   (t) => [
     unique("signals_workspace_url").on(t.workspaceId, t.url),
     index("signals_workspace_platform_idx").on(t.workspaceId, t.platform),
+    index("signals_workspace_subject_idx").on(t.workspaceId, t.subject),
+    check("signals_rating_range", sql`${t.rating} is null or (${t.rating} >= 0 and ${t.rating} <= 5)`),
   ],
 );
 
@@ -321,6 +327,10 @@ export const complaints = pgTable(
     intensity: real("intensity").notNull().default(0),
     /** frequency x intensity */
     score: doublePrecision("score").notNull().default(0),
+    /** Platforms the clustered signals came from (T08), e.g. ["app_store", "reddit"]. */
+    platforms: jsonb("platforms").$type<string[]>().notNull().default([]),
+    /** The complaint_runs row that last produced this cluster (T08). */
+    runId: uuid("run_id").references((): AnyPgColumn => complaintRuns.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -328,6 +338,46 @@ export const complaints = pgTable(
     check("complaints_frequency_nonnegative", sql`${t.frequency} >= 0`),
     check("complaints_intensity_range", sql`${t.intensity} >= 0 and ${t.intensity} <= 1`),
     index("complaints_workspace_score_idx").on(t.workspaceId, t.score),
+    uniqueIndex("complaints_workspace_subject_label_unique").on(t.workspaceId, t.subject, sql`lower(${t.clusterLabel})`),
+  ],
+);
+
+export type ComplaintRunFilter = {
+  /** Only signals about this subject (case-insensitive); null = every subject, including untagged signals. */
+  subject: string | null;
+  platforms: string[];
+};
+
+export type ComplaintRunStats = {
+  signals?: number;
+  batches?: number;
+  clusters?: number;
+  subjects?: string[];
+  aiCalls?: number;
+  costMicroUsd?: number;
+  /** Quotes the model returned that weren't found verbatim in the signal text (dropped). */
+  droppedQuotes?: number;
+};
+
+/** One complaint-mining run (T08): queued by an editor, run by the worker with the AI layer. */
+export const complaintRuns = pgTable(
+  "complaint_runs",
+  {
+    id: id(),
+    workspaceId: workspaceId(),
+    requestedBy: text("requested_by").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").$type<"queued" | "running" | "ok" | "error">().notNull().default("queued"),
+    filter: jsonb("filter").$type<ComplaintRunFilter>().notNull(),
+    stats: jsonb("stats").$type<ComplaintRunStats>().notNull().default({}),
+    /** Safe, redacted message for the UI. */
+    error: text("error"),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("complaint_runs_workspace_created_idx").on(t.workspaceId, t.createdAt),
+    check("complaint_runs_status", sql`${t.status} in ('queued', 'running', 'ok', 'error')`),
   ],
 );
 
