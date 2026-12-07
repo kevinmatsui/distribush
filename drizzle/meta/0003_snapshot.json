@@ -1,5 +1,5 @@
 {
-  "id": "682cef4f-6075-4cf5-ac4f-5ba435147f5d",
+  "id": "124eff6a-3ec6-4404-8b90-0d8268fcba73",
   "prevId": "60145446-e918-4e2e-b8f9-0bbc5e4506ce",
   "version": "7",
   "dialect": "postgresql",
@@ -1150,137 +1150,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.complaint_runs": {
-      "name": "complaint_runs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "requested_by": {
-          "name": "requested_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'queued'"
-        },
-        "filter": {
-          "name": "filter",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "stats": {
-          "name": "stats",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
-        },
-        "error": {
-          "name": "error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "complaint_runs_workspace_created_idx": {
-          "name": "complaint_runs_workspace_created_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "complaint_runs_workspace_id_workspaces_id_fk": {
-          "name": "complaint_runs_workspace_id_workspaces_id_fk",
-          "tableFrom": "complaint_runs",
-          "tableTo": "workspaces",
-          "columnsFrom": [
-            "workspace_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "complaint_runs_requested_by_users_id_fk": {
-          "name": "complaint_runs_requested_by_users_id_fk",
-          "tableFrom": "complaint_runs",
-          "tableTo": "users",
-          "columnsFrom": [
-            "requested_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "complaint_runs_status": {
-          "name": "complaint_runs_status",
-          "value": "\"complaint_runs\".\"status\" in ('queued', 'running', 'ok', 'error')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.complaints": {
       "name": "complaints",
       "schema": "",
@@ -1352,19 +1221,6 @@
           "notNull": true,
           "default": 0
         },
-        "platforms": {
-          "name": "platforms",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1401,33 +1257,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "complaints_workspace_subject_label_unique": {
-          "name": "complaints_workspace_subject_label_unique",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "subject",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"cluster_label\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -1450,19 +1279,6 @@
           "tableTo": "products",
           "columnsFrom": [
             "product_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "complaints_run_id_complaint_runs_id_fk": {
-          "name": "complaints_run_id_complaint_runs_id_fk",
-          "tableFrom": "complaints",
-          "tableTo": "complaint_runs",
-          "columnsFrom": [
-            "run_id"
           ],
           "columnsTo": [
             "id"
@@ -2251,6 +2067,25 @@
           "notNull": true,
           "default": 0
         },
+        "cluster_key": {
+          "name": "cluster_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scored_week": {
+          "name": "scored_week",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rising": {
+          "name": "rising",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -2284,6 +2119,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "formats_workspace_cluster_key": {
+          "name": "formats_workspace_cluster_key",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "cluster_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"formats\".\"cluster_key\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2984,6 +2841,154 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.signal_formats": {
+      "name": "signal_formats",
+      "schema": "",
+      "columns": {
+        "signal_id": {
+          "name": "signal_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "format_id": {
+          "name": "format_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hook": {
+          "name": "hook",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "format_type": {
+          "name": "format_type",
+          "type": "format_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'other'"
+        },
+        "structure": {
+          "name": "structure",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "sound": {
+          "name": "sound",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pattern": {
+          "name": "pattern",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "hook_template": {
+          "name": "hook_template",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "prompt_version": {
+          "name": "prompt_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "extracted_at": {
+          "name": "extracted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "signal_formats_workspace_format_idx": {
+          "name": "signal_formats_workspace_format_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "format_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "signal_formats_signal_id_signals_id_fk": {
+          "name": "signal_formats_signal_id_signals_id_fk",
+          "tableFrom": "signal_formats",
+          "tableTo": "signals",
+          "columnsFrom": [
+            "signal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "signal_formats_workspace_id_workspaces_id_fk": {
+          "name": "signal_formats_workspace_id_workspaces_id_fk",
+          "tableFrom": "signal_formats",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "signal_formats_format_id_formats_id_fk": {
+          "name": "signal_formats_format_id_formats_id_fk",
+          "tableFrom": "signal_formats",
+          "tableTo": "formats",
+          "columnsFrom": [
+            "format_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.signals": {
       "name": "signals",
       "schema": "",
@@ -3052,18 +3057,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "subject": {
-          "name": "subject",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rating": {
-          "name": "rating",
-          "type": "real",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -3078,27 +3071,6 @@
             },
             {
               "expression": "platform",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "signals_workspace_subject_idx": {
-          "name": "signals_workspace_subject_idx",
-          "columns": [
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "subject",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -3150,12 +3122,7 @@
         }
       },
       "policies": {},
-      "checkConstraints": {
-        "signals_rating_range": {
-          "name": "signals_rating_range",
-          "value": "\"signals\".\"rating\" is null or (\"signals\".\"rating\" >= 0 and \"signals\".\"rating\" <= 5)"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.sources": {

@@ -1,5 +1,6 @@
 import type { CompleteRequest } from "../types";
 import { mockExtractComplaints } from "./mock-complaints";
+import { mockExtractFormats } from "./mock-extract-formats";
 
 /**
  * Canned mock-provider responses keyed by prompt name. Later tasks add fixtures for their
@@ -13,4 +14,5 @@ export const MOCK_FIXTURES: Record<string, string | ((req: CompleteRequest) => s
     topics: ["reliability", "workflow"],
   }),
   "extract-complaints": mockExtractComplaints,
+  "extract-formats": mockExtractFormats,
 };

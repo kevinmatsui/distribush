@@ -1,6 +1,6 @@
 import PgBoss from "pg-boss";
 import { serverEnv } from "@/lib/env";
-import { jobNames, jobs, queuePolicy, type JobName, type JobPayload } from "./registry";
+import { jobNames, jobs, jobSchedules, queuePolicy, type JobName, type JobPayload } from "./registry";
 
 /**
  * Two kinds of pg-boss instance:
@@ -25,6 +25,17 @@ export async function ensureQueues(boss: PgBoss) {
     await boss.createQueue(name, { name, policy });
     const existing = await boss.getQueue(name);
     if (existing && existing.policy !== policy) await boss.updateQueue(name, { name, policy });
+  }
+}
+
+/**
+ * Register every recurring job (registry `schedule`) with pg-boss, in UTC. Idempotent: pg-boss keeps one
+ * schedule per queue name, so re-registering on each worker start just updates it. Worker only: the
+ * producer instance has scheduling turned off.
+ */
+export async function registerSchedules(boss: PgBoss) {
+  for (const { name, schedule } of jobSchedules()) {
+    await boss.schedule(name, schedule.cron, schedule.data, { tz: "UTC" });
   }
 }
 

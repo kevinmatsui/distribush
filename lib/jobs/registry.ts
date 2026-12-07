@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { mineJobSchema, reviewImportJobSchema, runReviewImportJob } from "@/lib/complaints/jobs";
 import { runMiningJob } from "@/lib/complaints/mine";
+import { RADAR_WEEKLY_CRON, radarRunJobSchema, radarWeeklyJobSchema, runRadarJob, runRadarWeeklyJob } from "@/lib/radar/jobs";
 import { fetchJobSchema, importJobSchema, runImportJob, runSourceFetchJob } from "@/lib/sources/jobs";
 
 /**
@@ -18,10 +19,14 @@ export type JobContext = {
  */
 export type QueuePolicy = "standard" | "short" | "singleton" | "stately";
 
+/** A recurring run registered by the worker with pg-boss `schedule()` (cron in UTC). */
+export type JobSchedule = { cron: string; data: object };
+
 type JobDefinition<S extends z.ZodTypeAny> = {
   schema: S;
   /** Defaults to "standard". */
   policy?: QueuePolicy;
+  schedule?: JobSchedule;
   handler: (payload: z.infer<S>, ctx: JobContext) => Promise<void>;
 };
 
@@ -53,6 +58,23 @@ export const jobs = {
       await runImportJob(payload, ctx.log);
     },
   }),
+  /** Weekly format radar fan-out (T09): queues `radar.run` for each workspace with short-form signals. */
+  "radar.weekly": defineJob({
+    schema: radarWeeklyJobSchema,
+    policy: "singleton",
+    schedule: { cron: RADAR_WEEKLY_CRON, data: {} },
+    handler: async (_payload, ctx) => {
+      await runRadarWeeklyJob(ctx.log);
+    },
+  }),
+  /** Analyse and score one workspace's short-form signals (T09). Sent with singletonKey = workspace id. */
+  "radar.run": defineJob({
+    schema: radarRunJobSchema,
+    policy: "stately",
+    handler: async (payload, ctx) => {
+      await runRadarJob(payload, ctx.log);
+    },
+  }),
   /** Store an imported review export (App Store, Google Play, G2, Trustpilot, ...) as signals (T08). */
   "complaints.import-reviews": defineJob({
     schema: reviewImportJobSchema,
@@ -82,6 +104,14 @@ export function isJobName(name: string): name is JobName {
 
 export function queuePolicy(name: JobName): QueuePolicy {
   return (jobs[name] as { policy?: QueuePolicy }).policy ?? "standard";
+}
+
+/** Jobs with a recurring schedule, for the worker to register. */
+export function jobSchedules(): { name: JobName; schedule: JobSchedule }[] {
+  return jobNames.flatMap((name) => {
+    const schedule = (jobs[name] as { schedule?: JobSchedule }).schedule;
+    return schedule ? [{ name, schedule }] : [];
+  });
 }
 
 /** Validate and run one job payload. Throws on invalid payload so pg-boss marks the job failed. */
