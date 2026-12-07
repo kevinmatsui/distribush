@@ -1,0 +1,39 @@
+# Placeholder CI. Task T01 replaces the TODO steps with the real ones.
+# Make the "ci" job a REQUIRED status check in branch protection for main.
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: distengine_test }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/distengine_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for app scaffold
+        id: scaffold
+        run: |
+          if [ -f package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+      - uses: pnpm/action-setup@v4
+        if: steps.scaffold.outputs.present == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.scaffold.outputs.present == 'true'
+        with: { node-version: 22, cache: pnpm }
+      - if: steps.scaffold.outputs.present == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.scaffold.outputs.present == 'true'
+        run: pnpm typecheck && pnpm lint && pnpm test
+      - if: steps.scaffold.outputs.present == 'true'
+        run: pnpm exec playwright install --with-deps chromium && pnpm e2e
+      - if: steps.scaffold.outputs.present != 'true'
+        run: echo "No app yet (pre-T01)."

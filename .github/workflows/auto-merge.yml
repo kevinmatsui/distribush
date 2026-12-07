@@ -1,0 +1,38 @@
+# The ONLY path to main for bot PRs. Agents are denied `gh pr merge`.
+name: auto-merge
+on:
+  pull_request:
+    types: [labeled, synchronize]
+  schedule:
+    - cron: "23 * * * *"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Stop if paused
+        run: test ! -f ops/PAUSE
+      - name: Merge eligible PRs
+        env:
+          # Fine-grained PAT or GitHub App token (GITHUB_TOKEN merges don't trigger downstream workflows)
+          GH_TOKEN: ${{ secrets.AUTOMERGE_TOKEN }}
+        run: |
+          LEVEL=$(grep -E '^level:' ops/autonomy.yaml | awk '{print $2}')
+          echo "Autonomy level: $LEVEL"
+          [ "$LEVEL" -ge 1 ] || { echo "Level 0: owner merges."; exit 0; }
+          gh pr list --label bot --label review-passed --state open --json number,labels,isDraft \
+            --jq '.[] | select(.isDraft | not) | [.number, ([.labels[].name] | join(","))] | @tsv' |
+          while IFS=$'\t' read -r NUM LABELS; do
+            case "$LABELS" in *blocked*|*needs-fix*) echo "#$NUM held"; continue;; esac
+            if [ "$LEVEL" -eq 1 ]; then
+              case "$LABELS" in *security-sensitive*) echo "#$NUM security-sensitive, held for owner"; continue;; esac
+            fi
+            echo "Queueing auto-merge for #$NUM (waits for required CI checks)"
+            gh pr merge "$NUM" --squash --auto --delete-branch
+          done

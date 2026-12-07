@@ -1,0 +1,11 @@
+# Owner-only. Agents read this; they can't edit it.
+
+# 0 = you merge every PR
+# 1 = auto-merge PRs with review-passed + green CI, EXCEPT ones labeled security-sensitive
+# 2 = auto-merge every review-passed + green CI PR (still never `blocked`)
+# Level 1 lets the runner keep going while you're away. It needs the AUTOMERGE_TOKEN
+# secret and branch protection (see README). Security-sensitive PRs still wait for you.
+level: 1
+
+max_open_bot_prs: 4
+max_budget_usd_per_run: 40

@@ -1,0 +1,197 @@
+# Ordered backlog for Phases 1–3. A task is DONE when backlog/done/<id>.md exists on main
+# (each task's PR adds its own done-file, so parallel PRs never conflict on this file).
+# The runner picks tasks whose deps are all done. Only the owner edits this file.
+# Milestones: T14 = Phase 1 usable end to end; T18 = the test loop runs; T25 = Phases 1–3 done.
+
+# ---------- Phase 1: foundation and content factory ----------
+
+- id: T01
+  title: Repo scaffold
+  deps: []
+  accept: >-
+    Next.js + TS + Tailwind + shadcn, Drizzle with local Postgres and Mailpit via docker-compose, pg-boss worker entrypoint,
+    Vitest + Playwright set up, CI workflow runs typecheck/lint/unit/e2e, .env.example, README dev instructions.
+
+- id: T02
+  title: Data model + migrations
+  deps: [T01]
+  accept: >-
+    All SPEC tables as Drizzle schema with migrations, seed script with one fake workspace (fake brand, product, signals,
+    complaints, formats, content), unit tests for constraints and enums.
+
+- id: T03
+  title: Auth + workspace authz
+  deps: [T02]
+  accept: >-
+    Auth.js magic link restricted to ALLOWED_EMAILS, workspace membership, middleware protecting all app routes,
+    helper requireWorkspace(); tests prove a member of workspace A cannot read or write workspace B; e2e sign-in via Mailpit.
+
+- id: T04
+  title: App shell + design system
+  deps: [T01]
+  accept: >-
+    Sidebar nav matching the loop (Radar, Factory, Approvals, Calendar, Results, Amplify, Attribution, Settings),
+    workspace switcher placeholder, responsive, loading/empty/error states, 404/500 pages, a11y Lighthouse >= 90 on home.
+
+- id: T05
+  title: Workspaces + brand profile
+  deps: [T03, T04]
+  accept: >-
+    Create/edit workspace, brand (voice, audience, mascot notes, approved claims list, banned claims), products (name, wedge, url),
+    owned accounts (platform, handle). Validation and authz tests.
+
+- id: T06
+  title: AI provider layer
+  deps: [T02]
+  accept: >-
+    lib/ai provider interface, Anthropic implementation, deterministic mock provider used in all tests, versioned prompt files,
+    structured-output helper with Zod validation and one retry, ai_calls logging (model, tokens, est. cost),
+    per-workspace monthly cap that blocks calls with a clear error. Tests for cap enforcement and that secrets never appear in prompts or logs.
+
+- id: T07
+  title: Source adapters + import
+  deps: [T05]
+  accept: >-
+    lib/sources adapter interface; CSV/JSON importer with column mapping UI (platform, url, text, views, likes, shares, posted_at);
+    Reddit official API adapter (subreddit + keyword search, rate-limited, OAuth app creds from env); YouTube Data API adapter (search + stats).
+    Ingestion runs as jobs, dedupes by url, stores signals. Adapters tested against recorded fixtures only.
+
+- id: T08
+  title: Complaint miner
+  deps: [T06, T07]
+  accept: >-
+    Import reviews (app store / G2 / Trustpilot exports as CSV) and Reddit threads as signals; AI clusters complaints per competitor or product,
+    with label, example quotes (short), frequency, intensity and score = frequency x intensity. Complaints page with sort/filter.
+    Tests with mock provider and fixture reviews.
+
+- id: T09
+  title: Format radar
+  deps: [T06, T07]
+  accept: >-
+    AI extracts from each short-form signal: hook (first line), format type (slideshow, talking head, green screen, POV, skit, tutorial, meme),
+    structure, sound if given. Clusters into formats; weekly score from engagement relative to the account/platform baseline and
+    week-over-week growth. Radar page lists rising formats with examples. Scheduled weekly job. Tests for scoring math.
+
+- id: T10
+  title: Angle generator
+  deps: [T08, T09]
+  accept: >-
+    For a product, combine its wedge, top complaints and rising formats into ranked angles (hook idea, why it should work, which complaint, which format).
+    Owner can star, edit or discard angles. Tests with mock provider.
+
+- id: T11
+  title: Script + slideshow generator
+  deps: [T10]
+  accept: >-
+    From an angle, generate N variants (default 5) of: short video script (hook, beats, CTA, on-screen text), slideshow (slide texts, caption),
+    caption + hashtags. Uses brand voice and approved claims. Variants linked via variant_of. Content items land as drafts. Tests with mock provider.
+
+- id: T12
+  title: Claims + disclosure checker
+  deps: [T11]
+  accept: >-
+    Rule-based + AI checker run on every content item before approval. Flags per SPEC security 4: AI or synthetic presenter speaking as a real
+    customer with a personal experience; testimonial without a real source; realistic synthetic person without AI label; paid creator content
+    without #ad; claims not on the approved list. Each flag has a reason and a suggested rewrite. Approval is blocked while blocking flags remain.
+    Tests first, with a fixture set of good and bad scripts. Label security-sensitive.
+
+- id: T13
+  title: Video specs + render provider interface
+  deps: [T11]
+  accept: >-
+    lib/video render-provider interface; stub provider outputs a storyboard JSON (shots, on-screen text, voiceover, presenter type:
+    ai_presenter | mascot | screen_recording | real_creator, ai_disclosure flag). Mascot clip spec type uses brand mascot notes.
+    UI to view storyboard. No live vendor calls.
+
+- id: T14
+  title: Approval queue
+  deps: [T12, T13]
+  accept: >-
+    Queue of drafts with inline edit, approve / request changes / reject, bulk actions, claims-check results shown, approval blocked when flags remain,
+    every decision in audit_log. E2E: generate from an angle -> fix a flagged claim -> approve. MILESTONE: Phase 1 usable.
+
+# ---------- Phase 2: post & test loop ----------
+
+- id: T15
+  title: Calendar + posting packages
+  deps: [T14]
+  accept: >-
+    Schedule approved items to owned accounts on a calendar; posting package per item (caption, hashtags, disclosure text, asset links, posting time)
+    with copy buttons and zip export. "Mark as posted" records the post URL. No code posts to any platform (SPEC security 1); a test asserts
+    no outbound HTTP to social domains from this module.
+
+- id: T16
+  title: Metrics ingestion
+  deps: [T15]
+  accept: >-
+    Metric snapshots for posts via manual entry, CSV import, and adapter interface for official analytics APIs (YouTube implemented; others stubbed).
+    Jobs schedule snapshots at 2 h, 24 h and 72 h after posted_at, plus reminders to enter metrics when no adapter exists. Tests for scheduling.
+
+- id: T17
+  title: Test-loop engine
+  deps: [T16]
+  accept: >-
+    Score each post against its account's rolling baseline (views, share rate, save rate, watch time). Winner/flop rules configurable per workspace.
+    Winners automatically spawn remix drafts (new hooks, same format; same hook, new format) into the approval queue; flops are retired and their
+    format's score updated. Experiments page shows hypothesis, variants and result. Unit tests for scoring and rules.
+
+- id: T18
+  title: Weekly digest
+  deps: [T17]
+  accept: >-
+    Weekly job builds a digest per workspace: top and bottom posts, rising formats, complaints worth new angles, suggested plan for next week,
+    AI spend. Shown in app and emailed (Mailpit locally). MILESTONE: test loop runs end to end.
+
+# ---------- Phase 3: amplify and measure ----------
+
+- id: T19
+  title: Creators + briefs
+  deps: [T17]
+  accept: >-
+    Creator roster (handle, platform, niche, audience size, rate, notes); brief builder from a winning format (hook, beats, do/don't, required #ad /
+    paid-partnership disclosure, deliverables, deadline); brief export as PDF/markdown; status tracking. Disclosure requirement cannot be removed from a brief.
+
+- id: T20
+  title: Clipper program (ledger only)
+  deps: [T19]
+  accept: >-
+    Clip campaigns (source content, rate per 1,000 views in cents, cap, rules incl. #ad), clipper submissions of post URLs, view counts entered or
+    pulled via adapters, approval, and payout_ledger entries. No code sends money (SPEC security 5); test asserts no payment provider calls.
+    Label security-sensitive.
+
+- id: T21
+  title: Conversation finder
+  deps: [T07, T06]
+  accept: >-
+    Search Reddit (official API) and imported signals for threads where people ask for what a product does; AI ranks intent; drafts a helpful reply
+    that discloses the founder's affiliation. Owner copies and posts it manually; the app never posts. Thread statuses: new / replied / skipped.
+
+- id: T22
+  title: Tracking links + conversions
+  deps: [T15]
+  accept: >-
+    Short tracking links with UTM params per post/creator/campaign (redirect route with click logging, bot filtering basic), promo codes,
+    conversion webhook endpoint (HMAC signature, idempotency key) for signup and paid events. Tests first for signature and idempotency.
+    Label security-sensitive.
+
+- id: T23
+  title: Attribution dashboard
+  deps: [T22, T17]
+  accept: >-
+    Funnel post -> click -> signup -> paid by format, account, creator and campaign; cost per signup and per paying customer using spend entries;
+    date filters; CSV export. Numbers match a fixture dataset in tests.
+
+- id: T24
+  title: Multi-business factory view
+  deps: [T23, T18]
+  accept: >-
+    Factory overview across workspaces: spend vs budget, best formats, kill-rule status (e.g. no paying customer in 30 days -> flag for kill),
+    shared format library usable across workspaces. Authz still per workspace.
+
+- id: T25
+  title: Launch hardening
+  deps: [T24, T20, T21]
+  accept: >-
+    Security pass against SPEC (authz, webhook, cost cap, no outbound posting), rate limits, error monitoring hook, demo seed, and LAUNCH.md listing
+    everything only the owner can do (API apps and keys, hosting, domain, email, data vendor choices, legal review of disclosure wording).
+    MILESTONE: Phases 1–3 done.
