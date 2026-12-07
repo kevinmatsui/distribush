@@ -54,6 +54,8 @@ export class MockProvider implements AiProvider {
       return configured[Math.min(n, configured.length - 1)] ?? "";
     }
     if (typeof configured === "string") return configured;
-    return MOCK_FIXTURES[req.promptName] ?? `[mock response for ${req.promptName}]`;
+    const fixture = MOCK_FIXTURES[req.promptName];
+    if (typeof fixture === "function") return fixture(req);
+    return fixture ?? `[mock response for ${req.promptName}]`;
   }
 }
