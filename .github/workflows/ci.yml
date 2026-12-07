@@ -1,14 +1,22 @@
-# Placeholder CI. Task T01 replaces the TODO steps with the real ones.
-# Make the "ci" job a REQUIRED status check in branch protection for main.
+# Required status check for main: the "ci" job.
+# Never calls a live AI model, social API or vendor (CLAUDE.md rule 6).
 name: ci
 on:
   pull_request:
   push:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16
@@ -16,24 +24,38 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.21
+        ports: ["1025:1025", "8025:8025"]
     env:
+      CI: "true"
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/distengine_test
+      APP_URL: http://localhost:3100
+      EMAIL_SERVER: smtp://localhost:1025
+      AI_PROVIDER: mock
     steps:
       - uses: actions/checkout@v4
-      - name: Check for app scaffold
-        id: scaffold
-        run: |
-          if [ -f package.json ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
       - uses: pnpm/action-setup@v4
-        if: steps.scaffold.outputs.present == 'true'
       - uses: actions/setup-node@v4
-        if: steps.scaffold.outputs.present == 'true'
         with: { node-version: 22, cache: pnpm }
-      - if: steps.scaffold.outputs.present == 'true'
-        run: pnpm install --frozen-lockfile
-      - if: steps.scaffold.outputs.present == 'true'
-        run: pnpm typecheck && pnpm lint && pnpm test
-      - if: steps.scaffold.outputs.present == 'true'
-        run: pnpm exec playwright install --with-deps chromium && pnpm e2e
-      - if: steps.scaffold.outputs.present != 'true'
-        run: echo "No app yet (pre-T01)."
+      - run: pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Lint
+        run: pnpm lint
+      - name: Migrate + seed
+        run: pnpm db:migrate && pnpm db:seed
+      - name: Unit tests
+        run: pnpm test
+      - name: Install Playwright browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: E2E tests
+        run: pnpm e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7

@@ -31,3 +31,27 @@ Merging happens only through the `auto-merge` GitHub Action, gated by `ops/auton
 - An AI-video vendor account if you want real renders.
 - Hosting, domain, email provider.
 - Have the disclosure wording (AI labels, #ad) reviewed before using it at scale.
+
+## Development
+
+Requirements: Node 22, pnpm 10, Docker.
+
+```bash
+cp .env.example .env.local        # fill in values; never commit it
+docker compose up -d              # Postgres on :5432, Mailpit on :1025 (SMTP) / :8025 (web UI)
+pnpm i && pnpm db:migrate && pnpm db:seed
+pnpm dev                          # app on http://localhost:3000
+pnpm worker                       # pg-boss job worker (separate terminal)
+```
+
+Checks (the same ones CI runs):
+
+```bash
+pnpm typecheck && pnpm lint && pnpm test && pnpm e2e
+```
+
+- `pnpm test` runs Vitest unit tests. Tests that need Postgres run when `DATABASE_URL` is set.
+- `pnpm e2e` runs Playwright; it starts a dev server on :3100 (CI builds and runs the production server).
+- `pnpm db:generate` creates a new Drizzle migration from `lib/db/schema.ts`. Never edit an existing migration.
+
+Layout: route handlers and server actions in `app/`, domain logic in `lib/<domain>/`, UI primitives (shadcn) in `components/ui/`, background jobs declared in `lib/jobs/registry.ts` and run by `worker/index.ts`.
