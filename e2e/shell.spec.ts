@@ -1,0 +1,72 @@
+import { expect, test } from "@playwright/test";
+
+const sections = ["Radar", "Factory", "Approvals", "Calendar", "Results", "Amplify", "Attribution", "Settings"];
+
+test.describe("desktop shell", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("sidebar navigates to every loop section and marks it active", async ({ page }) => {
+    await page.goto("/");
+    const nav = page.getByRole("navigation", { name: "Main" });
+    for (const label of sections) {
+      await nav.getByRole("link", { name: label, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/${label.toLowerCase()}$`));
+      await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible();
+      await expect(nav.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
+      // Each placeholder section shows an empty state, not a blank page.
+      await expect(page.locator("main section h2")).toBeVisible();
+    }
+  });
+
+  test("skip link moves focus to main content", async ({ page }) => {
+    await page.goto("/");
+    await page.keyboard.press("Tab");
+    const skip = page.getByRole("link", { name: "Skip to content" });
+    await expect(skip).toBeFocused();
+    await skip.press("Enter");
+    await expect(page).toHaveURL(/#main-content$/);
+  });
+
+  test("workspace switcher placeholder is present", async ({ page }) => {
+    await page.goto("/radar");
+    await expect(page.getByRole("button", { name: /Switch workspace/ }).first()).toBeVisible();
+  });
+});
+
+test.describe("mobile shell", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("drawer opens, navigates and closes", async ({ page }) => {
+    await page.goto("/");
+    const open = page.getByRole("button", { name: "Open navigation" });
+    await expect(open).toBeVisible();
+    // Desktop sidebar is hidden on mobile.
+    await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+
+    await open.click();
+    await expect(open).toHaveAttribute("aria-expanded", "true");
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+    await expect(drawer).toBeVisible();
+    await drawer.getByRole("link", { name: "Calendar", exact: true }).click();
+    await expect(page).toHaveURL(/\/calendar$/);
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole("heading", { level: 1, name: "Calendar" })).toBeVisible();
+  });
+
+  test("Escape closes the drawer", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Navigation" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+test("unknown routes render the 404 page", async ({ page }) => {
+  const res = await page.goto("/definitely-not-a-page");
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await page.getByRole("link", { name: "Back to home" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Distribution Engine" })).toBeVisible();
+});
