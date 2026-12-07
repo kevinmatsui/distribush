@@ -14,7 +14,7 @@ import { storeSignals } from "@/lib/sources/ingest";
 import { safeErrorMessage } from "@/lib/sources/jobs";
 import { canonicalUrl } from "@/lib/sources/normalize";
 import type { FetchLike } from "@/lib/sources/types";
-import { finalizeDraftReply } from "./disclosure";
+import { finalizeDraftReply, normalizeProductName } from "./disclosure";
 import {
   clampIntent,
   CONVERSATION_PLATFORMS,
@@ -176,7 +176,7 @@ export async function runFinder(workspaceId: string, req: FinderRequest, deps: F
       const { data } = await getAi().generateStructured(
         rankConversationsV1,
         {
-          product: { name: product.name.slice(0, 200), wedge: product.wedge.slice(0, 1000) },
+          product: { name: normalizeProductName(product.name) || product.name.slice(0, 200), wedge: product.wedge.slice(0, 1000) },
           threads: batch.map((c, i) => ({ i, platform: c.platform, text: c.text.slice(0, RANK_CONVERSATIONS_TEXT_MAX) })),
         },
         undefined,
@@ -270,14 +270,17 @@ async function draftReplies(
   for (const t of todo) {
     const brand = brandFor(t.brandId);
     const text = (t.text?.trim() || t.title).slice(0, DRAFT_THREAD_TEXT_MAX);
-    if (!text) continue;
+    // One normalized (NFKC, invisibles removed, capped) name for the prompt and for finalizeDraftReply, so the
+    // disclosure line the model writes is exactly the one the check expects (no duplicate line).
+    const productName = normalizeProductName(t.productName);
+    if (!text || !productName) continue;
     let reply: string;
     try {
       const { data } = await getAi().generateStructured(
         draftThreadReplyV1,
         {
           product: {
-            name: t.productName.slice(0, 200),
+            name: productName,
             wedge: t.wedge.slice(0, 1000),
             approvedClaims: (brand?.approvedClaims ?? []).slice(0, 30).map((c) => c.slice(0, 300)),
           },
@@ -297,7 +300,7 @@ async function draftReplies(
       continue;
     }
     // SPEC security 3/4: the disclosure is guaranteed here, not trusted to the model.
-    const final = finalizeDraftReply(reply, t.productName);
+    const final = finalizeDraftReply(reply, productName);
     if (!final.ok) {
       const msg = "A drafted reply was discarded because it hid or denied the founder's affiliation or posed as a customer; it is redrafted next run.";
       if (!warnings.includes(msg)) warnings.push(msg);

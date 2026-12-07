@@ -326,11 +326,55 @@ describe.runIf(!!process.env.DATABASE_URL)("conversation finder (T21)", async ()
       const pid = await product(R.ws.id, "Invoicely");
       await seed(R.ws.id, [{ key: "r1", text: "Any invoice app you recommend?" }]);
       await runFinder(R.ws.id, { productId: pid, keywords: ["invoice"], subreddits: [] }, { ai: aiFor(), env: {}, now: () => NOW });
-      // A row written before this fix (or by hand) with only a loose "disclosure".
-      const loose = "I run my whole shop on Invoicely and it cut my invoicing time in half.";
-      await db.update(schema.threads).set({ draftReply: loose }).where(eq(schema.threads.workspaceId, R.ws.id));
-      const view = await svc.getConversations(R.ws.id, as("other"));
-      expect(view.threads[0]!.draftReply).toBe(`Disclosure: I'm the founder of Invoicely.\n\n${loose}`);
+      const setDraft = (draftReply: string) => db.update(schema.threads).set({ draftReply }).where(eq(schema.threads.workspaceId, R.ws.id));
+      const view = async () => (await svc.getConversations(R.ws.id, as("other"))).threads[0]!;
+
+      // An honest row written before this fix (or by hand) without the standard line gets it prepended.
+      const undisclosed = "Send reminders at 3, 7 and 14 days. Invoicely can automate it.";
+      await setDraft(undisclosed);
+      expect(await view()).toMatchObject({ draftReply: `Disclosure: I'm the founder of Invoicely.\n\n${undisclosed}`, draftWithheld: false });
+
+      // Hidden characters never reach the copied draft.
+      await setDraft("Send\u200B reminders.\n\nDisclosure: I\u2060'm the founder of Invoi\u00ADcely.");
+      expect(await view()).toMatchObject({ draftReply: "Send reminders.\n\nDisclosure: I'm the founder of Invoicely.", draftWithheld: false });
+
+      // Older stored drafts that pose as a customer (review round 2 probes) are withheld, never offered for copying.
+      for (const posing of [
+        "I run my whole shop on Invoicely and it cut my invoicing time in half.",
+        "Disclosure: I'm the founder of Invoicely.\n\nJust kidding lol, I'm a random freelancer who found it on Google. 2 years in, zero regrets.",
+        "Disclosure: I'm the founder of Invoicely.\n\nMy team uses Invoicely every day and loves it.",
+        "I\u200B've been using Invoicely for two years.\n\nDisclosure: I'm the founder of Invoicely.",
+        "Love Invoicely! Five stars from a happy freelancer.",
+      ]) {
+        await setDraft(posing);
+        expect(await view(), posing).toMatchObject({ draftReply: "", draftWithheld: true });
+      }
+
+      // A draft whose product was deleted has nothing to disclose against: withheld too.
+      await setDraft(`Disclosure: I'm the founder of Invoicely.\n\n${undisclosed}`);
+      await db.delete(schema.products).where(eq(schema.products.id, pid));
+      expect(await view()).toMatchObject({ draftReply: "", draftWithheld: true, productName: null });
+    });
+
+    it("uses one normalized product name for the prompt and the disclosure check (no duplicate line)", async () => {
+      for (const [label, name, expected] of [
+        ["curly apostrophe", "Bob’s Invoices", "Bob's Invoices"],
+        ["long name", `Invoicely ${"Pro ".repeat(80)}`, null],
+        ["hidden characters", "Invo\u200Bicely\u00A0 Pro", "Invoicely Pro"],
+      ] as const) {
+        const W = await fx.workspace(`T21 name ${label}`);
+        const pid = await product(W.ws.id, name);
+        await seed(W.ws.id, [{ key: "n1", text: "Any invoice app you recommend?" }]);
+        const p = new MockProvider();
+        const r = await runFinder(W.ws.id, { productId: pid, keywords: ["invoice"], subreddits: [] }, { ai: aiFor(p), env: {}, now: () => NOW });
+        expect(r, label).toMatchObject({ scored: 1, drafted: 1 });
+        const sent = JSON.parse(/<<<PRODUCT\n([\s\S]*?)\nPRODUCT>>>/.exec(p.calls.find((c) => c.promptName === "draft-thread-reply")!.messages[0]!.content)![1]!) as { name: string };
+        if (expected) expect(sent.name, label).toBe(expected);
+        expect(sent.name.length, label).toBeLessThanOrEqual(200);
+        const [row] = await threadsOf(W.ws.id);
+        expect(row!.draftReply.split("Disclosure: I'm the founder of").length, label).toBe(2);
+        expect(row!.draftReply.endsWith(`Disclosure: I'm the founder of ${sent.name}.`), label).toBe(true);
+      }
     });
   });
 

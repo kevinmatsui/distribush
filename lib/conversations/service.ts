@@ -10,7 +10,7 @@ import { auditLog, products, signals, threads } from "@/lib/db/schema";
 import { enqueue as defaultEnqueue } from "@/lib/jobs/boss";
 import { adapterReadiness } from "@/lib/sources/adapters";
 import { type ActionResult, invalid } from "@/lib/workspaces/schemas";
-import { ensureDisclosure } from "./disclosure";
+import { finalizeDraftReply } from "./disclosure";
 import { type FinderRequest, finderRequestSchema, THREAD_STATUSES, type ThreadStatus, threadStatusSchema } from "./finder";
 
 /**
@@ -49,7 +49,10 @@ export type ConversationThread = {
   postedAt: Date | null;
   intentScore: number;
   intentReason: string;
+  /** The draft to show and copy: "" when there is none or it was withheld. */
   draftReply: string;
+  /** A stored draft failed the read-time checks (posing, denial, no product to disclose) and is not offered. */
+  draftWithheld: boolean;
   status: ThreadStatus;
   productName: string | null;
 };
@@ -64,6 +67,19 @@ function toLastRun(row: { action: string; data: Record<string, unknown>; created
   if (row.action === "conversations.failed") return { status: "failed", at: row.createdAt, error: typeof d.error === "string" ? d.error : "Unknown error" };
   const reddit = d.reddit === "searched" || d.reddit === "failed" ? d.reddit : "not_configured";
   return { status: "ok", at: row.createdAt, reddit, fetched: num(d.fetched), scored: num(d.scored), drafted: num(d.drafted), warnings: strList(d.warnings) };
+}
+
+/**
+ * Defense in depth (SPEC security 3/4): drafts are finalized when stored, but rows written before a check was
+ * tightened (or by hand) are re-run through the full finalizeDraftReply at read time: normalized, posing and
+ * denial checks, and the standard disclosure line. A draft that fails, or whose product is gone (nothing to
+ * disclose), is withheld and never offered for copying.
+ */
+export function readableDraft(stored: string, productName: string | null): { draftReply: string; draftWithheld: boolean } {
+  if (!stored.trim()) return { draftReply: "", draftWithheld: false };
+  if (!productName) return { draftReply: "", draftWithheld: true };
+  const r = finalizeDraftReply(stored, productName);
+  return r.ok ? { draftReply: r.text, draftWithheld: false } : { draftReply: "", draftWithheld: true };
 }
 
 function excerptOf(text: string, title: string): string {
@@ -134,8 +150,7 @@ export async function getConversations(ref: string, opts: Opts & { status?: stri
     postedAt: r.postedAt ?? null,
     intentScore: r.intentScore,
     intentReason: r.intentReason,
-    // Defense in depth: drafts are finalized when stored; re-check before anyone copies one.
-    draftReply: r.draftReply && r.productName ? ensureDisclosure(r.draftReply, r.productName).text : r.draftReply,
+    ...readableDraft(r.draftReply, r.productName),
     status: r.status,
     productName: r.productName ?? null,
   }));

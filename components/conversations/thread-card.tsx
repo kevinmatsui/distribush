@@ -60,6 +60,11 @@ export function ThreadCard({
           <textarea id={replyId} readOnly value={thread.draftReply} rows={6} className="w-full rounded-md border bg-muted/40 px-3 py-2 text-sm" />
           <CopyReplyButton text={thread.draftReply} textareaId={replyId} />
         </div>
+      ) : thread.draftWithheld ? (
+        <p className="text-sm text-muted-foreground" data-testid="draft-withheld">
+          The stored draft was hidden because it failed the disclosure checks (it may hide the affiliation or read like a customer
+          testimonial). Write your own reply, and say you&apos;re the founder.
+        </p>
       ) : (
         <p className="text-sm text-muted-foreground">
           {thread.intentScore >= DRAFT_MIN_INTENT ? "Reply not drafted yet; the next search drafts it." : "Low intent: no reply drafted."}
