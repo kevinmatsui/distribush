@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Distribution Engine",
+  title: { default: "Distribution Engine", template: "%s" },
   description: "Internal tool: format radar, content factory, post & test, amplify, measure.",
 };
 
