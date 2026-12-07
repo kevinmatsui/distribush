@@ -7,8 +7,8 @@ export default function SettingsPage() {
   return (
     <SectionPage
       href="/settings"
-      emptyTitle="Workspace not set up"
-      emptyText="Workspace, brand voice, approved claims, products and owned accounts are configured here."
+      emptyTitle="Nothing configured yet"
+      emptyText="Your workspace, brand voice, approved claims, products and owned accounts will be set up here."
     />
   );
 }

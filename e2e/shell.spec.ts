@@ -7,7 +7,7 @@ test.describe("desktop shell", () => {
 
   test("sidebar navigates to every loop section and marks it active", async ({ page }) => {
     await page.goto("/");
-    const nav = page.getByRole("navigation", { name: "Main" });
+    const nav = page.getByRole("navigation", { name: "Main", exact: true });
     for (const label of sections) {
       await nav.getByRole("link", { name: label, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/${label.toLowerCase()}$`));
@@ -29,7 +29,9 @@ test.describe("desktop shell", () => {
 
   test("workspace switcher placeholder is present", async ({ page }) => {
     await page.goto("/radar");
-    await expect(page.getByRole("button", { name: /Switch workspace/ }).first()).toBeVisible();
+    const switcher = page.getByRole("button", { name: /^Workspace\s*No workspace yet/ }).first();
+    await expect(switcher).toBeVisible();
+    await expect(switcher).toBeDisabled();
   });
 });
 
@@ -41,7 +43,7 @@ test.describe("mobile shell", () => {
     const open = page.getByRole("button", { name: "Open navigation" });
     await expect(open).toBeVisible();
     // Desktop sidebar is hidden on mobile.
-    await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Main", exact: true })).toHaveCount(0);
 
     await open.click();
     await expect(open).toHaveAttribute("aria-expanded", "true");
@@ -60,6 +62,53 @@ test.describe("mobile shell", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Navigation" })).toBeHidden();
     await expect(page.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  test("drawer nav has its own landmark label", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Open navigation" }).click();
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+    await expect(drawer.getByRole("navigation", { name: "Main (mobile)", exact: true })).toBeVisible();
+  });
+
+  test("drawer closes on browser back/forward", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: "Distribution Engine" }).first().waitFor();
+    const open = page.getByRole("button", { name: "Open navigation" });
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+
+    await open.click();
+    await drawer.getByRole("link", { name: "Radar", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Radar" })).toBeVisible();
+
+    await open.click();
+    await expect(drawer).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(drawer).toBeHidden();
+    await expect(open).toHaveAttribute("aria-expanded", "false");
+
+    await open.click();
+    await expect(drawer).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(/\/radar$/);
+    await expect(drawer).toBeHidden();
+  });
+});
+
+test.describe("768px breakpoint", () => {
+  test("767px uses the drawer", async ({ page }) => {
+    await page.setViewportSize({ width: 767, height: 800 });
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Open navigation" })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Main", exact: true })).toHaveCount(0);
+  });
+
+  test("768px shows the sidebar", async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 800 });
+    await page.goto("/");
+    await expect(page.getByRole("navigation", { name: "Main", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open navigation" })).toBeHidden();
   });
 });
 

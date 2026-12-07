@@ -13,6 +13,11 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
           <p className="mt-2 text-sm text-muted-foreground">
             An unexpected error occurred.{error.digest ? ` Reference: ${error.digest}.` : ""}
           </p>
+          {/*
+            Plain <button> on purpose: global-error replaces the root layout when that layout (or
+            anything it imports) fails, so keep this page free of shared UI components that might be
+            the thing that broke. The classes mirror the default Button variant.
+          */}
           <button
             type="button"
             onClick={() => reset()}

@@ -1,6 +1,7 @@
 "use client";
 
 import { Menu, X } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Brand } from "./brand";
@@ -24,6 +25,12 @@ export function MobileNav() {
     dialog.addEventListener("close", onClose);
     return () => dialog.removeEventListener("close", onClose);
   }, []);
+
+  // Close on any route change, including browser back/forward (which never clicks a nav link).
+  const pathname = usePathname();
+  useEffect(() => {
+    if (dialogRef.current?.open) dialogRef.current.close();
+  }, [pathname]);
 
   return (
     <>
@@ -58,7 +65,7 @@ export function MobileNav() {
             </Button>
           </div>
           <WorkspaceSwitcher />
-          <nav aria-label="Main">
+          <nav aria-label="Main (mobile)">
             <NavLinks onNavigate={close} />
           </nav>
         </div>
