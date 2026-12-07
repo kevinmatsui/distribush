@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { bossOptions } from "@/lib/jobs/boss";
-import { jobNames, queuePolicy } from "@/lib/jobs/registry";
+import { jobNames, jobSchedules, queuePolicy } from "@/lib/jobs/registry";
 
 describe("pg-boss roles", () => {
   it("the web process only sends: no supervision or schedule timers, small pool", () => {
@@ -20,7 +20,13 @@ describe("pg-boss roles", () => {
       ["system.heartbeat", "standard"],
       ["sources.fetch", "stately"],
       ["sources.import", "standard"],
+      ["radar.weekly", "singleton"],
+      ["radar.run", "stately"],
     ]);
+  });
+
+  it("schedules the weekly format radar for Monday 06:00 UTC", () => {
+    expect(jobSchedules()).toEqual([{ name: "radar.weekly", schedule: { cron: "0 6 * * 1", data: {} } }]);
   });
 });
 
