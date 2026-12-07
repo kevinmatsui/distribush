@@ -1,10 +1,11 @@
 import type { CompleteRequest } from "../types";
+import { mockExtractComplaints } from "./mock-complaints";
 import { mockExtractFormats } from "./mock-extract-formats";
 
 /**
  * Canned mock-provider responses keyed by prompt name. Later tasks add fixtures for their
- * prompts here. Responses must be deterministic (no dates, randomness or counters): either a fixed
- * text, or a pure function of the request.
+ * prompts here. Responses must be deterministic (no dates, randomness or counters): a fixed string, or
+ * a pure function of the request for prompts whose output must refer to their input (e.g. signal refs).
  */
 export const MOCK_FIXTURES: Record<string, string | ((req: CompleteRequest) => string)> = {
   "summarize-signal": JSON.stringify({
@@ -12,5 +13,6 @@ export const MOCK_FIXTURES: Record<string, string | ((req: CompleteRequest) => s
     sentiment: "negative",
     topics: ["reliability", "workflow"],
   }),
+  "extract-complaints": mockExtractComplaints,
   "extract-formats": mockExtractFormats,
 };

@@ -15,6 +15,7 @@ export type StoreResult = { inserted: number; updated: number; skipped: number }
  * - duplicates inside the batch collapse to the last one,
  * - a URL already stored is updated in place: metrics are merged (new values win), text/author/posted_at
  *   are refreshed when the new value is non-empty, captured_at moves to now. The original source_id stays.
+ *   subject/rating (review imports, T08) are refreshed when given, else kept.
  * Drafts whose URL isn't a valid http(s) URL are skipped.
  */
 export async function storeSignals(
@@ -44,6 +45,8 @@ export async function storeSignals(
     metrics: d.metrics as Record<string, number>,
     postedAt: d.postedAt ?? null,
     capturedAt: now,
+    subject: d.subject ?? null,
+    rating: d.rating ?? null,
   }));
 
   let inserted = 0;
@@ -61,6 +64,8 @@ export async function storeSignals(
           author: sql`coalesce(excluded.author, ${signals.author})`,
           postedAt: sql`coalesce(excluded.posted_at, ${signals.postedAt})`,
           capturedAt: sql`excluded.captured_at`,
+          subject: sql`coalesce(excluded.subject, ${signals.subject})`,
+          rating: sql`coalesce(excluded.rating, ${signals.rating})`,
         },
       })
       // xmax = 0 only for freshly inserted rows.

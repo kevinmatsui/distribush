@@ -1,4 +1,5 @@
 import { platformEnum } from "@/lib/db/schema";
+import { truncateText } from "@/lib/text/truncate";
 import type { Platform } from "./types";
 
 export const URL_MAX = 2048;
@@ -122,5 +123,6 @@ export function parseDate(raw: string, now: Date = new Date()): Date | null {
 export function cleanText(raw: string | null | undefined, max = TEXT_MAX): string {
   if (!raw) return "";
   const s = raw.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
-  return s.length > max ? s.slice(0, max) : s;
+  // Cut on a character boundary: slice() could leave half a surrogate pair (an emoji) at the end.
+  return truncateText(s, max);
 }

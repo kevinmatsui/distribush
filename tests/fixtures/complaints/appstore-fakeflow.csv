@@ -1,0 +1,8 @@
+Date,Rating,Title,Review,Author,Version,Country
+2026-11-02,1,Crashes constantly,The app crashes every time I open an invoice. Unusable!,fake_user_1,4.2,US
+2026-11-03,2,Way too expensive,The new subscription price is too much for a solo freelancer.,fake_user_2,4.2,US
+2026-11-04,5,Love it,Works great for my small studio.,fake_user_3,4.2,GB
+2026-11-05,1,Lost my data,"Sync deleted three weeks of time entries. I hate this.",fake_user_4,4.3,US
+2026-11-06,2,Support?,"Opened a ticket about the crash bug two weeks ago, no reply.",fake_user_5,4.3,CA
+2026-11-07,3,,,fake_user_6,4.3,US
+2026-11-08,seven,Bad rating row,Rating is not a number here.,fake_user_7,4.3,US

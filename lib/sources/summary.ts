@@ -20,6 +20,11 @@ export function describeSourceConfig(adapter: SourceAdapterId, config: Record<st
     case "json_import": {
       const rows = typeof config.rows === "number" ? config.rows : null;
       const valid = typeof config.validRows === "number" ? config.validRows : null;
+      if (config.kind === "reviews") {
+        // Review exports imported from the complaints page (T08).
+        const about = typeof config.subject === "string" && config.subject ? ` about ${config.subject}` : "";
+        return rows !== null && valid !== null ? `Imported reviews${about}: ${valid} of ${rows} row(s) valid` : `Imported reviews${about}`;
+      }
       return rows !== null && valid !== null ? `Imported file: ${valid} of ${rows} row(s) valid` : "Imported file";
     }
   }

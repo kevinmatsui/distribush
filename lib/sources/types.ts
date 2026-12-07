@@ -22,6 +22,10 @@ export type SignalDraft = {
   text: string;
   metrics: SignalMetrics;
   postedAt?: Date | null;
+  /** Product or competitor the signal is about (review imports, T08). */
+  subject?: string | null;
+  /** Review star rating, 0..5 (review imports, T08). */
+  rating?: number | null;
 };
 
 /** Minimal fetch signature so tests can inject a fixture-backed fetch. */

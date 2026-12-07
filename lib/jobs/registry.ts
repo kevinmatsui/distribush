@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { mineJobSchema, reviewImportJobSchema, runReviewImportJob } from "@/lib/complaints/jobs";
+import { runMiningJob } from "@/lib/complaints/mine";
 import { RADAR_WEEKLY_CRON, radarRunJobSchema, radarWeeklyJobSchema, runRadarJob, runRadarWeeklyJob } from "@/lib/radar/jobs";
 import { fetchJobSchema, importJobSchema, runImportJob, runSourceFetchJob } from "@/lib/sources/jobs";
 
@@ -71,6 +73,22 @@ export const jobs = {
     policy: "stately",
     handler: async (payload, ctx) => {
       await runRadarJob(payload, ctx.log);
+    },
+  }),
+  /** Store an imported review export (App Store, Google Play, G2, Trustpilot, ...) as signals (T08). */
+  "complaints.import-reviews": defineJob({
+    schema: reviewImportJobSchema,
+    handler: async (payload, ctx) => {
+      await runReviewImportJob(payload, ctx.log);
+    },
+  }),
+  /** Cluster complaints from the workspace's reviews and threads with the AI layer (T08). */
+  "complaints.mine": defineJob({
+    schema: mineJobSchema,
+    // Sent with singletonKey = workspace id: one queued run per workspace, never two at once.
+    policy: "stately",
+    handler: async (payload, ctx) => {
+      await runMiningJob(payload, ctx.log);
     },
   }),
 } as const;
