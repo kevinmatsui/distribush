@@ -201,7 +201,7 @@ describe.runIf(!!process.env.DATABASE_URL)("AI monthly cost cap", () => {
     // Room for exactly 2 worst-case calls.
     const ai = createAiClient({
       db,
-      provider: new MockProvider({ delayMs: 50 }),
+      provider: new MockProvider({ delayMs: 300 }),
       config: config({ monthlyCapMicroUsd: est * 2 + Math.floor(est / 2) }),
       now: () => NOW,
     });

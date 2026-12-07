@@ -81,7 +81,9 @@ describe("secret redaction (no DB)", () => {
       .catch((e: unknown) => e as Error);
     expect(err).toBeInstanceOf(Error);
     expect(seen).toHaveLength(1);
-    expect(seen[0]!.headers.get("x-api-key")).toBe(SENTINEL);
+    // The SDK sends the key as an auth header (x-api-key or "Authorization: Bearer", depending on SDK version).
+    const authHeader = seen[0]!.headers.get("x-api-key") ?? seen[0]!.headers.get("authorization");
+    expect(authHeader?.replace(/^Bearer /, "")).toBe(SENTINEL);
     expect(seen[0]!.body).not.toContain(SENTINEL);
     expect((err as Error).message).not.toContain(SENTINEL);
     expect(String((err as Error).stack)).not.toContain(SENTINEL);
