@@ -93,7 +93,8 @@ export const threadStatusEnum = pgEnum("thread_status", ["new", "replied", "skip
 
 export const conversionEventEnum = pgEnum("conversion_event", ["signup", "paid"]);
 
-export const aiCallStatusEnum = pgEnum("ai_call_status", ["ok", "error", "blocked_by_cap"]);
+// "pending" = reserved and in flight (T06); counts toward the monthly AI cap like any other row.
+export const aiCallStatusEnum = pgEnum("ai_call_status", ["ok", "error", "blocked_by_cap", "pending"]);
 
 // ---------- shared column helpers ----------
 
