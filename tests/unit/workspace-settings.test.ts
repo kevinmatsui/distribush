@@ -69,7 +69,7 @@ describe.runIf(!!process.env.DATABASE_URL)("workspace settings (T05)", async () 
 
     const users = Object.fromEntries(
       await Promise.all(Object.entries(emails).map(async ([k, e]) => [k, await fx.user(e)] as const)),
-    ) as Record<keyof typeof emails, { id: string }>;
+    ) as unknown as Record<keyof typeof emails, { id: string }>;
     A = await fx.workspace("T05 A");
     B = await fx.workspace("T05 B");
     await fx.member(A.ws.id, users.owner.id, "owner");

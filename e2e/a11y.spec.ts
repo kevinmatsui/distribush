@@ -13,6 +13,8 @@ const viewports = [
 const pages = [
   { name: "home", path: "/" },
   { name: "radar", path: "/radar" },
+  { name: "settings", path: "/settings" },
+  { name: "new workspace", path: "/settings/new" },
   { name: "404", path: "/definitely-not-a-page" },
 ] as const;
 
