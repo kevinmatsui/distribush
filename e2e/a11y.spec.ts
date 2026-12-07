@@ -16,6 +16,7 @@ const pages = [
   { name: "settings", path: "/settings" },
   { name: "new workspace", path: "/settings/new" },
   { name: "sources", path: "/settings/sources" },
+  { name: "complaints", path: "/factory/complaints" },
   { name: "404", path: "/definitely-not-a-page" },
 ] as const;
 
