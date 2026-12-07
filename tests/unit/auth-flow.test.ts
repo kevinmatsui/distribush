@@ -24,8 +24,9 @@ const allowed = uniqueEmail("flow-allowed");
 const blocked = uniqueEmail("flow-blocked");
 process.env.ALLOWED_EMAILS = allowed;
 process.env.AUTH_SECRET = "unit-test-only-auth-secret-0123456789abcdef";
-
+// Pinned so the test doesn't depend on the APP_URL of whatever environment runs it (CI uses :3100).
 const APP = "http://localhost:3000";
+process.env.APP_URL = APP;
 
 describe.runIf(!!process.env.DATABASE_URL)("Auth.js magic link flow", async () => {
   const { GET, POST } = await import("@/app/api/auth/[...nextauth]/route");
