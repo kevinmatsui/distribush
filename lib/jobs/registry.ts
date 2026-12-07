@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { fetchJobSchema, importJobSchema, runImportJob, runSourceFetchJob } from "@/lib/sources/jobs";
 
 /**
  * Every background job is declared here with a Zod schema for its payload.
@@ -23,6 +24,20 @@ export const jobs = {
     schema: z.object({ at: z.string().datetime() }),
     handler: async (payload, ctx) => {
       ctx.log("heartbeat", { at: payload.at });
+    },
+  }),
+  /** Run an official-API source adapter (Reddit, YouTube) and store its signals (T07). */
+  "sources.fetch": defineJob({
+    schema: fetchJobSchema,
+    handler: async (payload, ctx) => {
+      await runSourceFetchJob(payload, ctx.log);
+    },
+  }),
+  /** Parse an owner-imported CSV/JSON file with its column mapping and store the signals (T07). */
+  "sources.import": defineJob({
+    schema: importJobSchema,
+    handler: async (payload, ctx) => {
+      await runImportJob(payload, ctx.log);
     },
   }),
 } as const;

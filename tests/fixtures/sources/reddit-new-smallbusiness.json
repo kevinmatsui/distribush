@@ -1,0 +1,40 @@
+{
+  "kind": "Listing",
+  "data": {
+    "after": null,
+    "dist": 2,
+    "children": [
+      {
+        "kind": "t3",
+        "data": {
+          "id": "fx0001",
+          "subreddit": "freelance",
+          "title": "Is there an invoicing app that chases late clients for me?",
+          "selftext": "Cross-posted. Updated numbers.",
+          "author": "fake_user_alpha",
+          "score": 150,
+          "num_comments": 45,
+          "created_utc": 1764547200,
+          "over_18": false,
+          "permalink": "/r/freelance/comments/fx0001/is_there_an_invoicing_app_that_chases_late/"
+        }
+      },
+      {
+        "kind": "t3",
+        "data": {
+          "id": "fx0004",
+          "subreddit": "smallbusiness",
+          "title": "What do you use to send invoices?",
+          "selftext": "Looking for something simple.",
+          "author": "fake_user_gamma",
+          "score": 12,
+          "num_comments": 9,
+          "created_utc": 1764558000,
+          "over_18": false,
+          "removed_by_category": null,
+          "permalink": "/r/smallbusiness/comments/fx0004/what_do_you_use_to_send_invoices/"
+        }
+      }
+    ]
+  }
+}

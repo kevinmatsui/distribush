@@ -1,0 +1,12 @@
+{
+  "kind": "youtube#searchListResponse",
+  "etag": "fixture-etag",
+  "nextPageToken": "CAIQAA",
+  "regionCode": "US",
+  "pageInfo": { "totalResults": 3, "resultsPerPage": 3 },
+  "items": [
+    { "kind": "youtube#searchResult", "etag": "e1", "id": { "kind": "youtube#video", "videoId": "FAKEvid0001" } },
+    { "kind": "youtube#searchResult", "etag": "e2", "id": { "kind": "youtube#channel", "channelId": "UCfakechannel" } },
+    { "kind": "youtube#searchResult", "etag": "e3", "id": { "kind": "youtube#video", "videoId": "FAKEvid0002" } }
+  ]
+}
