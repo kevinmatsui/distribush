@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as schema from "@/lib/db/schema";
 import { authFixtures, cookieJar, uniqueEmail } from "../../helpers/auth";
 import { fakeClock, type FixtureRoute, fixtureFetch, type RecordedCall } from "../../helpers/fixture-fetch";
+import type { CompleteRequest } from "@/lib/ai/types";
 
 /**
  * T21 conversation finder against real Postgres. Reddit is replayed from recorded fixtures (official API
@@ -283,7 +284,7 @@ describe.runIf(!!process.env.DATABASE_URL)("conversation finder (T21)", async ()
       const pid = await product(S.ws.id, "Skippy");
       await seed(S.ws.id, [{ key: "s1", text: "Any invoice app you recommend?" }]);
       class SkipWhileDrafting extends MockProvider {
-        override async complete(req: Parameters<MockProvider["complete"]>[0]) {
+        override async complete(req: CompleteRequest) {
           if (req.promptName === "draft-thread-reply") {
             await db.update(schema.threads).set({ status: "skipped" }).where(eq(schema.threads.workspaceId, S.ws.id));
           }
