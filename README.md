@@ -1,4 +1,4 @@
-# Distribution Engine autorunner (Phases 1–3)
+# Distribution Engine autorunner (Phases 1–3) — repo: kevinmatsui/distribush
 
 Claude builds the Distribution Engine task by task from `backlog/tasks.yaml` (25 tasks). See SPEC.md for what it is. Each run of `/build-next`:
 
