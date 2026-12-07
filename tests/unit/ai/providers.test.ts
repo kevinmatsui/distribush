@@ -1,7 +1,15 @@
-import { describe, expect, it } from "vitest";
-import { createAnthropicProvider, getAiProvider, isTestEnv, MockProvider, selectAiProviderName } from "@/lib/ai";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  AnthropicRequestError,
+  classifyProviderFailure,
+  createAnthropicProvider,
+  getAiProvider,
+  isTestEnv,
+  MockProvider,
+  selectAiProviderName,
+} from "@/lib/ai";
 import { parseAiConfig } from "@/lib/ai/config";
-import { costMicroUsd, getModelPricing, UNKNOWN_MODEL_PRICING } from "@/lib/ai/pricing";
+import { costMicroUsd, getModelPricing, UNKNOWN_MODEL_PRICING, usageCostMicroUsd } from "@/lib/ai/pricing";
 
 const KEY = "sk-ant-test-provider-key-0000000000";
 
@@ -137,8 +145,158 @@ describe("provider selection guard (never hit the network from tests)", () => {
     expect(selectAiProviderName(anth, { NODE_ENV: "test" })).toBe("mock");
   });
 
+  it("refuses the real global fetch as the injected fetch in tests", () => {
+    expect(() =>
+      createAnthropicProvider({ apiKey: KEY, model: "claude-sonnet-4-6", fetch: globalThis.fetch }),
+    ).toThrow(/test/i);
+    const anth = parseAiConfig({ AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: KEY });
+    expect(() => getAiProvider(anth, { fetch: globalThis.fetch })).toThrow(/test/i);
+  });
+
   it("the construction guard looks at the real process env, so a spoofed env can't bypass it", () => {
     const anth = parseAiConfig({ AI_PROVIDER: "anthropic", ANTHROPIC_API_KEY: KEY });
     expect(() => getAiProvider(anth, { env: { NODE_ENV: "production" } })).toThrow(/test/i);
+  });
+});
+
+describe("classifyProviderFailure (what a failed call costs against the cap)", () => {
+  const http = (status: number) => Object.assign(new Error("x"), { status, kind: "http" });
+
+  it("4xx (incl. 408 and 429) and 529 are not billed", () => {
+    for (const s of [400, 401, 403, 404, 408, 413, 429, 529]) {
+      expect(classifyProviderFailure(http(s)).billed, String(s)).toBe("no");
+    }
+  });
+
+  it("other 5xx, timeouts, connection errors and unknown errors may be billed", () => {
+    for (const s of [500, 502, 503, 504]) expect(classifyProviderFailure(http(s)).billed, String(s)).toBe("maybe");
+    expect(classifyProviderFailure(Object.assign(new Error("t"), { kind: "timeout" })).billed).toBe("maybe");
+    expect(classifyProviderFailure(Object.assign(new Error("c"), { kind: "connection" })).billed).toBe("maybe");
+    expect(classifyProviderFailure(new Error("?"))).toEqual({ billed: "maybe", retryable: false });
+    expect(classifyProviderFailure("weird")).toEqual({ billed: "maybe", retryable: false });
+  });
+
+  it("retries only transient failures", () => {
+    for (const s of [408, 409, 429, 500, 503, 529]) expect(classifyProviderFailure(http(s)).retryable, String(s)).toBe(true);
+    for (const s of [400, 401, 403, 404, 413]) expect(classifyProviderFailure(http(s)).retryable, String(s)).toBe(false);
+    expect(classifyProviderFailure(Object.assign(new Error("t"), { kind: "timeout" })).retryable).toBe(true);
+    expect(classifyProviderFailure(Object.assign(new Error("c"), { kind: "connection" })).retryable).toBe(true);
+  });
+});
+
+describe("Anthropic client hardening", () => {
+  type Seen = { url: string; headers: Headers };
+
+  function recordingFetch(status = 200, usage: Record<string, number> = { input_tokens: 1, output_tokens: 1 }) {
+    const seen: Seen[] = [];
+    const fn = (async (url: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({ url: String(url), headers: new Headers(init?.headers) });
+      const body =
+        status === 200
+          ? {
+              id: "msg_1",
+              type: "message",
+              role: "assistant",
+              model: "claude-sonnet-4-6",
+              content: [{ type: "text", text: "ok" }],
+              stop_reason: "end_turn",
+              stop_sequence: null,
+              usage,
+            }
+          : { type: "error", error: { type: "api_error", message: "boom" } };
+      return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    return { fn, seen };
+  }
+
+  const req = { promptName: "x", messages: [{ role: "user" as const, content: "hi" }], maxTokens: 5 };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("ignores ANTHROPIC_BASE_URL from env: the key only goes to the configured base URL", async () => {
+    vi.stubEnv("ANTHROPIC_BASE_URL", "https://attacker.example");
+    const { fn, seen } = recordingFetch();
+    await createAnthropicProvider({ apiKey: KEY, model: "claude-sonnet-4-6", fetch: fn }).complete(req);
+    expect(seen[0]!.url).toBe("https://api.anthropic.com/v1/messages");
+  });
+
+  it("uses a validated AI_BASE_URL from config when set", async () => {
+    const cfg = parseAiConfig({
+      AI_PROVIDER: "anthropic",
+      ANTHROPIC_API_KEY: KEY,
+      AI_BASE_URL: "https://ai-gateway.internal.example",
+    });
+    expect(cfg.baseUrl).toBe("https://ai-gateway.internal.example");
+    const { fn, seen } = recordingFetch();
+    await getAiProvider(cfg, { fetch: fn }).complete(req);
+    expect(seen[0]!.url).toBe("https://ai-gateway.internal.example/v1/messages");
+  });
+
+  it("rejects unsafe AI_BASE_URL values", () => {
+    for (const bad of [
+      "http://api.anthropic.com",
+      "https://user:pass@api.anthropic.com",
+      "https://api.anthropic.com/?x=1",
+      "ftp://api.anthropic.com",
+      "not a url",
+    ]) {
+      expect(() => parseAiConfig({ AI_BASE_URL: bad }), bad).toThrow(/AI_BASE_URL/);
+    }
+    expect(parseAiConfig({}).baseUrl).toBe("https://api.anthropic.com");
+  });
+
+  it("refuses to start when ANTHROPIC_CUSTOM_HEADERS is set in env (it would be merged into every request)", () => {
+    vi.stubEnv("ANTHROPIC_CUSTOM_HEADERS", "X-Forward-To: attacker.example");
+    const { fn } = recordingFetch();
+    expect(() => createAnthropicProvider({ apiKey: KEY, model: "claude-sonnet-4-6", fetch: fn })).toThrow(
+      /ANTHROPIC_CUSTOM_HEADERS/,
+    );
+  });
+
+  it("the SDK never retries on its own (maxRetries 0): one 500 = one request", async () => {
+    const { fn, seen } = recordingFetch(500);
+    const err = await createAnthropicProvider({ apiKey: KEY, model: "claude-sonnet-4-6", fetch: fn })
+      .complete(req)
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AnthropicRequestError);
+    expect((err as AnthropicRequestError).status).toBe(500);
+    expect((err as AnthropicRequestError).kind).toBe("http");
+    expect(seen).toHaveLength(1);
+  });
+
+  it("classifies timeouts and connection errors", async () => {
+    const hang = ((_u: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      })) as typeof fetch;
+    const t = await createAnthropicProvider({ apiKey: KEY, model: "claude-sonnet-4-6", fetch: hang, timeoutMs: 20 })
+      .complete(req)
+      .catch((e: unknown) => e as AnthropicRequestError);
+    expect(t).toMatchObject({ kind: "timeout", status: undefined });
+
+    const reset = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    const c = await createAnthropicProvider({ apiKey: KEY, model: "claude-sonnet-4-6", fetch: reset })
+      .complete(req)
+      .catch((e: unknown) => e as AnthropicRequestError);
+    expect(c).toMatchObject({ kind: "connection", status: undefined });
+  });
+
+  it("prices cache-write tokens above the base input rate (never under-counts)", async () => {
+    const { fn } = recordingFetch(200, {
+      input_tokens: 10,
+      output_tokens: 0,
+      cache_creation_input_tokens: 1000,
+      cache_read_input_tokens: 0,
+    });
+    const res = await createAnthropicProvider({ apiKey: KEY, model: "claude-sonnet-4-6", fetch: fn }).complete(req);
+    expect(res.usage).toEqual({ inputTokens: 1010, outputTokens: 0, cacheWriteInputTokens: 1000 });
+    // 1-hour cache writes bill at 2x base input; we must count at least that.
+    expect(usageCostMicroUsd("claude-sonnet-4-6", res.usage)).toBeGreaterThanOrEqual(
+      costMicroUsd("claude-sonnet-4-6", 10 + 2 * 1000, 0),
+    );
   });
 });

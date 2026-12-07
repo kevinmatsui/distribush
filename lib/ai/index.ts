@@ -1,8 +1,16 @@
 import "server-only";
 
-export { createAiClient, type AiClient, type CallOptions, type GenerateResult, type StructuredResult } from "./client";
+export {
+  createAiClient,
+  type AiClient,
+  type CallOptions,
+  type GenerateResult,
+  type RetryPolicy,
+  type StructuredResult,
+} from "./client";
 export { aiConfig, parseAiConfig, type AiConfig } from "./config";
 export { estimateCallCostMicroUsd, monthWindowUtc } from "./cap";
+export { classifyProviderFailure, type FailureClass } from "./billing";
 export { AiCostCapError, AiProviderError, AiSecretLeakError, AiStructuredOutputError } from "./errors";
 export { isTestEnv } from "./guard";
 export { getAiProvider, selectAiProviderName } from "./provider";

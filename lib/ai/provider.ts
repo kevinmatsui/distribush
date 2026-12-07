@@ -22,10 +22,15 @@ export function getAiProvider(
 ): AiProvider {
   const wantsAnthropic = config.provider === "anthropic";
   if (wantsAnthropic && opts.fetch) {
-    return createAnthropicProvider({ apiKey: config.anthropicApiKey ?? "", model: config.model, fetch: opts.fetch });
+    return createAnthropicProvider({
+      apiKey: config.anthropicApiKey ?? "",
+      model: config.model,
+      baseUrl: config.baseUrl,
+      fetch: opts.fetch,
+    });
   }
   if (selectAiProviderName(config, opts.env) === "anthropic") {
-    return createAnthropicProvider({ apiKey: config.anthropicApiKey ?? "", model: config.model });
+    return createAnthropicProvider({ apiKey: config.anthropicApiKey ?? "", model: config.model, baseUrl: config.baseUrl });
   }
   return new MockProvider();
 }

@@ -8,6 +8,15 @@ import * as schema from "@/lib/db/schema";
 import { AiCostCapError, createAiClient, definePrompt, estimateCallCostMicroUsd, MockProvider } from "@/lib/ai";
 import type { AiConfig } from "@/lib/ai/config";
 
+// In CI the DB-backed cap tests are mandatory: a missing DATABASE_URL must fail the run, not skip them.
+describe("AI cost cap test prerequisites", () => {
+  it("DATABASE_URL is set whenever CI is set", () => {
+    if (process.env.CI) {
+      expect(process.env.DATABASE_URL, "DB-backed AI cost cap tests must not be skipped in CI").toBeTruthy();
+    }
+  });
+});
+
 // Cost-cap enforcement (SPEC security 9) against a real Postgres (migrated in tests/global-setup.ts).
 describe.runIf(!!process.env.DATABASE_URL)("AI monthly cost cap", () => {
   let client: ReturnType<typeof postgres>;
@@ -113,7 +122,7 @@ describe.runIf(!!process.env.DATABASE_URL)("AI monthly cost cap", () => {
 
     const err = await ai.generate(pingPrompt, { q: "hi" }, { workspaceId: ws }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AiCostCapError);
-    expect((err as AiCostCapError).message).toMatch(/monthly AI cost cap/i);
+    expect((err as AiCostCapError).message).toMatch(/monthly AI cost cap reached/i);
     expect((err as AiCostCapError).spentMicroUsd).toBe(CAP);
     expect((err as AiCostCapError).capMicroUsd).toBe(CAP);
     expect(provider.calls).toHaveLength(0);
@@ -140,7 +149,11 @@ describe.runIf(!!process.env.DATABASE_URL)("AI monthly cost cap", () => {
     const provider = new MockProvider();
     const ai = createAiClient({ db, provider, config: config(), now: () => NOW });
 
-    await expect(ai.generate(pingPrompt, { q: "hi" }, { workspaceId: ws })).rejects.toBeInstanceOf(AiCostCapError);
+    const err = await ai.generate(pingPrompt, { q: "hi" }, { workspaceId: ws }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiCostCapError);
+    // Spend is still under the cap: it is the estimate that trips it.
+    expect((err as AiCostCapError).message).toMatch(/would exceed the monthly AI cap/i);
+    expect((err as AiCostCapError).message).not.toMatch(/cap reached/i);
     expect(provider.calls).toHaveLength(0);
   });
 
@@ -221,11 +234,17 @@ describe.runIf(!!process.env.DATABASE_URL)("AI monthly cost cap", () => {
     expect(total).toBeLessThanOrEqual(est * 2 + Math.floor(est / 2));
   });
 
-  it("logs a provider failure as an error row with no cost, and releases the reservation", async () => {
+  it("logs a not-billed provider failure (429) as an error row with no cost, and releases the reservation", async () => {
     const ws = await makeWorkspace();
     const est = oneCallEstimate();
-    const failing = new MockProvider({ fail: new Error("upstream overloaded") });
-    const ai = createAiClient({ db, provider: failing, config: config({ monthlyCapMicroUsd: est }), now: () => NOW });
+    const failing = new MockProvider({ fail: Object.assign(new Error("upstream overloaded"), { status: 429 }) });
+    const ai = createAiClient({
+      db,
+      provider: failing,
+      config: config({ monthlyCapMicroUsd: est }),
+      now: () => NOW,
+      retry: { maxAttempts: 1, sleep: async () => {} },
+    });
 
     await expect(ai.generate(pingPrompt, { q: "hi" }, { workspaceId: ws })).rejects.toThrow(/AI provider call failed/);
     const [row] = await db

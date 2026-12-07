@@ -1,3 +1,5 @@
+import type { AiUsage } from "./types";
+
 /**
  * Price table used for ai_calls.est_cost_micro_usd and the monthly cap.
  * USD per million tokens == micro-USD per token. Estimates only: the owner should keep
@@ -31,4 +33,13 @@ export function getModelPricing(model: string): ModelPricing {
 export function costMicroUsd(model: string, inputTokens: number, outputTokens: number): number {
   const p = getModelPricing(model);
   return Math.ceil(inputTokens * p.inputUsdPerMTok + outputTokens * p.outputUsdPerMTok);
+}
+
+/**
+ * Upper bound on the billed cost of a completed call. Cache writes bill at 1.25x (5-minute TTL)
+ * or 2x (1-hour TTL) the base input rate, so each cache-write token is counted at 2x. Cache reads
+ * bill at 0.1x but are counted at the full base rate (inputTokens already includes them).
+ */
+export function usageCostMicroUsd(model: string, usage: AiUsage): number {
+  return costMicroUsd(model, usage.inputTokens + (usage.cacheWriteInputTokens ?? 0), usage.outputTokens);
 }

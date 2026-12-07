@@ -46,8 +46,8 @@ export type Reservation =
   | { ok: true; callId: string }
   | { ok: false; spentMicroUsd: number };
 
-export const IN_FLIGHT_ERROR = "in flight: call not finalised (process may have stopped mid-call)";
 export const BLOCKED_ERROR = "blocked: monthly AI cost cap reached";
+export const MAYBE_BILLED_NOTE = "(possibly billed: worst-case estimate kept toward the monthly cap)";
 
 /**
  * Check the workspace's monthly spend and reserve the estimated cost, atomically.
@@ -56,9 +56,8 @@ export const BLOCKED_ERROR = "blocked: monthly AI cost cap reached";
  * check-and-reserve step across all app/worker processes. The reservation is an ai_calls row
  * carrying the worst-case estimate, so concurrent callers see in-flight spend immediately.
  * The lock is released at commit, before the (slow) provider call, so calls themselves run
- * in parallel. The row is written with status=error + an "in flight" note and flipped to ok
- * with real usage afterwards; if the process dies mid-call the row stays as a conservative
- * error entry that still counts toward the cap.
+ * in parallel. The row is written with status=pending and finalised afterwards (finalizeCall);
+ * if the process dies mid-call the row stays pending and keeps counting toward the cap.
  */
 export async function reserveWithinCap(
   db: AiDb,
@@ -95,9 +94,8 @@ export async function reserveWithinCap(
       .insert(schema.aiCalls)
       .values({
         ...meta,
-        status: "error",
+        status: "pending",
         estCostMicroUsd: opts.estimateMicroUsd,
-        error: IN_FLIGHT_ERROR,
         createdAt: opts.now,
       })
       .returning({ id: schema.aiCalls.id });
@@ -110,7 +108,7 @@ export async function finalizeCall(
   callId: string,
   result:
     | { status: "ok"; model: string; inputTokens: number; outputTokens: number; costMicroUsd: number }
-    | { status: "error"; error: string },
+    | { status: "error"; error: string; billed: "no" | "maybe" },
 ) {
   if (result.status === "ok") {
     await db
@@ -124,11 +122,18 @@ export async function finalizeCall(
         error: null,
       })
       .where(eq(schema.aiCalls.id, callId));
-  } else {
-    // Failed requests are not billed; release the reservation.
+  } else if (result.billed === "no") {
+    // Definitely not billed (see lib/ai/billing.ts): release the reservation.
     await db
       .update(schema.aiCalls)
       .set({ status: "error", inputTokens: 0, outputTokens: 0, estCostMicroUsd: 0, error: result.error })
+      .where(eq(schema.aiCalls.id, callId));
+  } else {
+    // May have been billed upstream (timeout, connection error, 5xx): keep the reserved
+    // worst-case estimate in est_cost_micro_usd so it keeps counting toward the cap.
+    await db
+      .update(schema.aiCalls)
+      .set({ status: "error", inputTokens: 0, outputTokens: 0, error: `${result.error} ${MAYBE_BILLED_NOTE}` })
       .where(eq(schema.aiCalls.id, callId));
   }
 }

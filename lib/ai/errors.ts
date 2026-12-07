@@ -8,9 +8,13 @@ export class AiCostCapError extends Error {
     readonly spentMicroUsd: number,
     readonly estimateMicroUsd: number,
   ) {
+    const usage = `spent $${fmt(spentMicroUsd)} of $${fmt(capMicroUsd)} this month`;
     super(
-      `Monthly AI cost cap reached for this workspace: spent $${fmt(spentMicroUsd)} of $${fmt(capMicroUsd)} this month ` +
-        `(next call estimated at up to $${fmt(estimateMicroUsd)}). Raise AI_MONTHLY_CAP_USD or wait until next month (UTC).`,
+      (spentMicroUsd >= capMicroUsd
+        ? `Monthly AI cost cap reached for this workspace: ${usage}. `
+        : `This AI call would exceed the monthly AI cap for this workspace: ${usage}, ` +
+          `and the call is estimated at up to $${fmt(estimateMicroUsd)}. `) +
+        `Raise AI_MONTHLY_CAP_USD or wait until next month (UTC).`,
     );
   }
 }
@@ -20,7 +24,10 @@ export class AiStructuredOutputError extends Error {
   constructor(
     readonly promptName: string,
     readonly attempts: number,
-    /** Validation problems ("path: message"), never the raw model output. */
+    /**
+     * Validation problems as "path: code" (e.g. "label: invalid_enum_value"). Zod messages are
+     * left out on purpose: they can quote the received value, i.e. model output.
+     */
     readonly issues: string[],
   ) {
     super(`AI output for prompt "${promptName}" failed validation after ${attempts} attempts: ${issues.join("; ")}`);

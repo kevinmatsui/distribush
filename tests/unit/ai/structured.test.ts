@@ -117,6 +117,36 @@ describe.runIf(!!process.env.DATABASE_URL)("generateStructured", () => {
     expect(await rows(ws)).toHaveLength(2);
   });
 
+  it("does not send an empty assistant turn on the retry", async () => {
+    const ws = await makeWorkspace();
+    const provider = new MockProvider({ responses: { "score-test": ["", '{"score": 3, "label": "ok"}'] } });
+    const ai = createAiClient({ db, provider, config: cfg });
+    const res = await ai.generateStructured(scorePrompt, { text: "x" }, undefined, { workspaceId: ws });
+    expect(res.data).toEqual({ score: 3, label: "ok" });
+    const retry = provider.calls[1]!;
+    expect(retry.messages.every((m) => m.content.trim() !== "")).toBe(true);
+    expect(retry.messages.some((m) => m.role === "assistant")).toBe(false);
+    // Roles still alternate, starting and ending with the user.
+    expect(retry.messages.map((m) => m.role)).toEqual(["user"]);
+    expect(retry.messages[0]!.content).toContain("Score: x");
+    expect(retry.messages[0]!.content).toMatch(/did not match the required JSON format/);
+  });
+
+  it("AiStructuredOutputError carries issue paths and codes only, never Zod messages that echo model output", async () => {
+    const ws = await makeWorkspace();
+    const echo = "MODEL_SAID_SOMETHING_SENSITIVE";
+    const provider = new MockProvider({ responses: { "score-test": `{"score": 1, "label": "${echo}"}` } });
+    const ai = createAiClient({ db, provider, config: cfg });
+    const strict = z.object({ score: z.number(), label: z.enum(["good", "bad"]) });
+    const err = (await ai
+      .generateStructured(scorePrompt, { text: "x" }, strict, { workspaceId: ws })
+      .catch((e: unknown) => e)) as AiStructuredOutputError;
+    expect(err).toBeInstanceOf(AiStructuredOutputError);
+    expect(err.issues).toEqual(["label: invalid_enum_value"]);
+    expect(err.message).not.toContain(echo);
+    expect(JSON.stringify(err)).not.toContain(echo);
+  });
+
   it("an explicit schema overrides the prompt's outputSchema", async () => {
     const ws = await makeWorkspace();
     const provider = new MockProvider({ responses: { "score-test": '{"anything": true}' } });
