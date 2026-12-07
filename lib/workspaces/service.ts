@@ -318,14 +318,18 @@ export async function createAccount(ref: string, input: unknown, opts: Opts = {}
 
   try {
     const id = await getDb().transaction(async (tx) => {
-      let brand = await primaryBrand(tx, ctx.workspace.id);
-      if (!brand) {
-        [brand] = await tx.insert(brands).values({ workspaceId: ctx.workspace.id, name: ctx.workspace.name }).returning();
-        await writeAudit(tx, ctx, "brand.created", { type: "brand", id: brand!.id }, { name: ctx.workspace.name });
+      let brandId = (await primaryBrand(tx, ctx.workspace.id))?.id;
+      if (!brandId) {
+        const [created] = await tx
+          .insert(brands)
+          .values({ workspaceId: ctx.workspace.id, name: ctx.workspace.name })
+          .returning({ id: brands.id });
+        brandId = created!.id;
+        await writeAudit(tx, ctx, "brand.created", { type: "brand", id: brandId }, { name: ctx.workspace.name });
       }
       const [row] = await tx
         .insert(accounts)
-        .values({ workspaceId: ctx.workspace.id, brandId: brand!.id, platform, handle, ownedByBrand: true })
+        .values({ workspaceId: ctx.workspace.id, brandId, platform, handle, ownedByBrand: true })
         .returning({ id: accounts.id });
       await writeAudit(tx, ctx, "account.created", { type: "account", id: row!.id }, { platform, handle });
       return row!.id;
