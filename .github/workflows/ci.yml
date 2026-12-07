@@ -32,6 +32,12 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/distengine_test
       APP_URL: http://localhost:3100
       EMAIL_SERVER: smtp://localhost:1025
+      EMAIL_FROM: Distribution Engine CI <noreply@example.com>
+      # Test-only value for CI; not a real secret.
+      AUTH_SECRET: ci-test-only-auth-secret-not-used-anywhere-else
+      # e2e identities (e2e/fixtures.ts); e2e-not-allowed@example.com must stay off this list.
+      ALLOWED_EMAILS: e2e-owner@example.com,e2e-signin@example.com
+      MAILPIT_URL: http://localhost:8025
       AI_PROVIDER: mock
     steps:
       - uses: actions/checkout@v4

@@ -7,6 +7,8 @@ coverage/
 playwright-report/
 test-results/
 blob-report/
+# Test-only Playwright session state (contains a session token for the fake e2e user)
+e2e/.auth/
 .env
 .env.*
 !.env.example
