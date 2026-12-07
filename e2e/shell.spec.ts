@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { E2E_WORKSPACE } from "./fixtures";
 
 const sections = ["Radar", "Factory", "Approvals", "Calendar", "Results", "Amplify", "Attribution", "Settings"];
 
@@ -13,8 +14,8 @@ test.describe("desktop shell", () => {
       await expect(page).toHaveURL(new RegExp(`/${label.toLowerCase()}$`));
       await expect(page.getByRole("heading", { level: 1, name: label })).toBeVisible();
       await expect(nav.getByRole("link", { name: label, exact: true })).toHaveAttribute("aria-current", "page");
-      // Each placeholder section shows an empty state, not a blank page.
-      await expect(page.locator("main section h2")).toBeVisible();
+      // Each section shows content (an empty state for placeholders, the forms on Settings), not a blank page.
+      await expect(page.locator("main section h2").first()).toBeVisible();
     }
   });
 
@@ -27,11 +28,14 @@ test.describe("desktop shell", () => {
     await expect(page).toHaveURL(/#main-content$/);
   });
 
-  test("workspace switcher placeholder is present", async ({ page }) => {
+  test("workspace switcher lists the user's workspaces", async ({ page }) => {
     await page.goto("/radar");
-    const switcher = page.getByRole("button", { name: /^Workspace\s*No workspace yet/ }).first();
+    const switcher = page.locator("aside").getByRole("combobox", { name: "Workspace" });
     await expect(switcher).toBeVisible();
-    await expect(switcher).toBeDisabled();
+    await expect(switcher.getByRole("option", { name: E2E_WORKSPACE.name })).toHaveCount(1);
+    // The seeded demo workspace exists, but the e2e owner isn't a member of it.
+    await expect(switcher.getByRole("option", { name: "Fake Co (demo)" })).toHaveCount(0);
+    await expect(page.locator("aside").getByRole("link", { name: "New workspace" })).toBeVisible();
   });
 });
 
