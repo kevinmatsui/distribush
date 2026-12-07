@@ -23,3 +23,31 @@ describe("parseServerEnv", () => {
     }
   });
 });
+
+describe("parseServerEnv auth variables", () => {
+  const base = { DATABASE_URL: "postgres://u:p@localhost:5432/db" };
+
+  it("defaults ALLOWED_EMAILS to empty (nobody allowed)", () => {
+    expect(parseServerEnv(base).ALLOWED_EMAILS).toBe("");
+  });
+
+  it("requires AUTH_SECRET in production", () => {
+    expect(() => parseServerEnv({ ...base, NODE_ENV: "production" })).toThrow(/AUTH_SECRET/);
+  });
+
+  it("rejects a short AUTH_SECRET without echoing it", () => {
+    const short = "too-short-s3cr3t";
+    try {
+      parseServerEnv({ ...base, AUTH_SECRET: short });
+      expect.unreachable();
+    } catch (err) {
+      expect((err as Error).message).toContain("AUTH_SECRET");
+      expect((err as Error).message).not.toContain(short);
+    }
+  });
+
+  it("accepts a 32+ char AUTH_SECRET in production", () => {
+    const env = parseServerEnv({ ...base, NODE_ENV: "production", AUTH_SECRET: "x".repeat(32) });
+    expect(env.AUTH_SECRET).toHaveLength(32);
+  });
+});
