@@ -1,0 +1,222 @@
+diff --git a/dist/compiled/react-dom/cjs/react-dom-client.development.js b/dist/compiled/react-dom/cjs/react-dom-client.development.js
+index 4376913076151ad78dcc4059ad4152fad25478da..23ab895f2881d4a8a1fb7aa6cc157ec6647fd506 100644
+--- a/dist/compiled/react-dom/cjs/react-dom-client.development.js
++++ b/dist/compiled/react-dom/cjs/react-dom-client.development.js
+@@ -16448,10 +16448,22 @@
+       threadIDs.has(lanes) ||
+         ((workInProgressRootDidAttachPingListener = !0),
+         threadIDs.add(lanes),
+-        (pingCache = pingSuspendedRoot.bind(null, root, wakeable, lanes)),
++        (pingCache = pingSuspendedRootOutsideRender.bind(null, root, wakeable, lanes)),
+         isDevToolsPresent && restorePendingUpdaters(root, lanes),
+         wakeable.then(pingCache, pingCache));
+     }
++    function pingSuspendedRootOutsideRender(root, wakeable, pingedLanes) {
++      // [distribush patch] A thenable whose then() calls back synchronously (a React Flight chunk
++      // that has data but isn't initialized yet) pings while this render is still running. If the
++      // render then ends as RootSuspendedWithDelay, pingSuspendedRoot ignores the ping and
++      // markRootSuspended clears it, so the transition (e.g. a server action result) never commits.
++      // Deliver such pings after the render instead. See patches/README.md.
++      0 !== (executionContext & 2)
++        ? queueMicrotask(function () {
++            pingSuspendedRoot(root, wakeable, pingedLanes);
++          })
++        : pingSuspendedRoot(root, wakeable, pingedLanes);
++    }
+     function pingSuspendedRoot(root, wakeable, pingedLanes) {
+       var pingCache = root.pingCache;
+       null !== pingCache && pingCache.delete(wakeable);
+diff --git a/dist/compiled/react-dom/cjs/react-dom-client.production.js b/dist/compiled/react-dom/cjs/react-dom-client.production.js
+index 755076a5cf15273f024c18fdc6a8805f1e36860b..508cad7bf08302f3c9dc4be8639136922ab6319d 100644
+--- a/dist/compiled/react-dom/cjs/react-dom-client.production.js
++++ b/dist/compiled/react-dom/cjs/react-dom-client.production.js
+@@ -11718,9 +11718,21 @@ function attachPingListener(root, wakeable, lanes) {
+   threadIDs.has(lanes) ||
+     ((workInProgressRootDidAttachPingListener = !0),
+     threadIDs.add(lanes),
+-    (root = pingSuspendedRoot.bind(null, root, wakeable, lanes)),
++    (root = pingSuspendedRootOutsideRender.bind(null, root, wakeable, lanes)),
+     wakeable.then(root, root));
+ }
++function pingSuspendedRootOutsideRender(root, wakeable, pingedLanes) {
++  // [distribush patch] A thenable whose then() calls back synchronously (a React Flight chunk
++  // that has data but isn't initialized yet) pings while this render is still running. If the
++  // render then ends as RootSuspendedWithDelay, pingSuspendedRoot ignores the ping and
++  // markRootSuspended clears it, so the transition (e.g. a server action result) never commits.
++  // Deliver such pings after the render instead. See patches/README.md.
++  0 !== (executionContext & 2)
++    ? queueMicrotask(function () {
++        pingSuspendedRoot(root, wakeable, pingedLanes);
++      })
++    : pingSuspendedRoot(root, wakeable, pingedLanes);
++}
+ function pingSuspendedRoot(root, wakeable, pingedLanes) {
+   var pingCache = root.pingCache;
+   null !== pingCache && pingCache.delete(wakeable);
+diff --git a/dist/compiled/react-dom/cjs/react-dom-profiling.development.js b/dist/compiled/react-dom/cjs/react-dom-profiling.development.js
+index 43d0363849598f796873fffaf33117d54b76de19..340c7f33bb308193d5de949706abe99bc8999ba6 100644
+--- a/dist/compiled/react-dom/cjs/react-dom-profiling.development.js
++++ b/dist/compiled/react-dom/cjs/react-dom-profiling.development.js
+@@ -16456,10 +16456,22 @@
+       threadIDs.has(lanes) ||
+         ((workInProgressRootDidAttachPingListener = !0),
+         threadIDs.add(lanes),
+-        (pingCache = pingSuspendedRoot.bind(null, root, wakeable, lanes)),
++        (pingCache = pingSuspendedRootOutsideRender.bind(null, root, wakeable, lanes)),
+         isDevToolsPresent && restorePendingUpdaters(root, lanes),
+         wakeable.then(pingCache, pingCache));
+     }
++    function pingSuspendedRootOutsideRender(root, wakeable, pingedLanes) {
++      // [distribush patch] A thenable whose then() calls back synchronously (a React Flight chunk
++      // that has data but isn't initialized yet) pings while this render is still running. If the
++      // render then ends as RootSuspendedWithDelay, pingSuspendedRoot ignores the ping and
++      // markRootSuspended clears it, so the transition (e.g. a server action result) never commits.
++      // Deliver such pings after the render instead. See patches/README.md.
++      0 !== (executionContext & 2)
++        ? queueMicrotask(function () {
++            pingSuspendedRoot(root, wakeable, pingedLanes);
++          })
++        : pingSuspendedRoot(root, wakeable, pingedLanes);
++    }
+     function pingSuspendedRoot(root, wakeable, pingedLanes) {
+       var pingCache = root.pingCache;
+       null !== pingCache && pingCache.delete(wakeable);
+diff --git a/dist/compiled/react-dom/cjs/react-dom-profiling.profiling.js b/dist/compiled/react-dom/cjs/react-dom-profiling.profiling.js
+index 85185b07d38d122ada8ed308523b181da102ccad..cb263d857c6695c3d71ac7e975aa59032afaed3c 100644
+--- a/dist/compiled/react-dom/cjs/react-dom-profiling.profiling.js
++++ b/dist/compiled/react-dom/cjs/react-dom-profiling.profiling.js
+@@ -12388,10 +12388,22 @@ function attachPingListener(root, wakeable, lanes) {
+   threadIDs.has(lanes) ||
+     ((workInProgressRootDidAttachPingListener = !0),
+     threadIDs.add(lanes),
+-    (pingCache = pingSuspendedRoot.bind(null, root, wakeable, lanes)),
++    (pingCache = pingSuspendedRootOutsideRender.bind(null, root, wakeable, lanes)),
+     isDevToolsPresent && restorePendingUpdaters(root, lanes),
+     wakeable.then(pingCache, pingCache));
+ }
++function pingSuspendedRootOutsideRender(root, wakeable, pingedLanes) {
++  // [distribush patch] A thenable whose then() calls back synchronously (a React Flight chunk
++  // that has data but isn't initialized yet) pings while this render is still running. If the
++  // render then ends as RootSuspendedWithDelay, pingSuspendedRoot ignores the ping and
++  // markRootSuspended clears it, so the transition (e.g. a server action result) never commits.
++  // Deliver such pings after the render instead. See patches/README.md.
++  0 !== (executionContext & 2)
++    ? queueMicrotask(function () {
++        pingSuspendedRoot(root, wakeable, pingedLanes);
++      })
++    : pingSuspendedRoot(root, wakeable, pingedLanes);
++}
+ function pingSuspendedRoot(root, wakeable, pingedLanes) {
+   var pingCache = root.pingCache;
+   null !== pingCache && pingCache.delete(wakeable);
+diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-client.development.js b/dist/compiled/react-dom-experimental/cjs/react-dom-client.development.js
+index 00530847f2c96e18ef96e2b172ab1f0c5955e029..310d78a6e6605ebab1130b388b32ed8e4a0e27f0 100644
+--- a/dist/compiled/react-dom-experimental/cjs/react-dom-client.development.js
++++ b/dist/compiled/react-dom-experimental/cjs/react-dom-client.development.js
+@@ -20647,10 +20647,22 @@
+       threadIDs.has(lanes) ||
+         ((workInProgressRootDidAttachPingListener = !0),
+         threadIDs.add(lanes),
+-        (pingCache = pingSuspendedRoot.bind(null, root, wakeable, lanes)),
++        (pingCache = pingSuspendedRootOutsideRender.bind(null, root, wakeable, lanes)),
+         isDevToolsPresent && restorePendingUpdaters(root, lanes),
+         wakeable.then(pingCache, pingCache));
+     }
++    function pingSuspendedRootOutsideRender(root, wakeable, pingedLanes) {
++      // [distribush patch] A thenable whose then() calls back synchronously (a React Flight chunk
++      // that has data but isn't initialized yet) pings while this render is still running. If the
++      // render then ends as RootSuspendedWithDelay, pingSuspendedRoot ignores the ping and
++      // markRootSuspended clears it, so the transition (e.g. a server action result) never commits.
++      // Deliver such pings after the render instead. See patches/README.md.
++      0 !== (executionContext & 2)
++        ? queueMicrotask(function () {
++            pingSuspendedRoot(root, wakeable, pingedLanes);
++          })
++        : pingSuspendedRoot(root, wakeable, pingedLanes);
++    }
+     function pingSuspendedRoot(root, wakeable, pingedLanes) {
+       var pingCache = root.pingCache;
+       null !== pingCache && pingCache.delete(wakeable);
+diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-client.production.js b/dist/compiled/react-dom-experimental/cjs/react-dom-client.production.js
+index 1f7a79567a3e6ff140709894f70c266498e5110d..200cb1fca3a55afbb31036244196e235de97a02c 100644
+--- a/dist/compiled/react-dom-experimental/cjs/react-dom-client.production.js
++++ b/dist/compiled/react-dom-experimental/cjs/react-dom-client.production.js
+@@ -14019,9 +14019,21 @@ function attachPingListener(root, wakeable, lanes) {
+   threadIDs.has(lanes) ||
+     ((workInProgressRootDidAttachPingListener = !0),
+     threadIDs.add(lanes),
+-    (root = pingSuspendedRoot.bind(null, root, wakeable, lanes)),
++    (root = pingSuspendedRootOutsideRender.bind(null, root, wakeable, lanes)),
+     wakeable.then(root, root));
+ }
++function pingSuspendedRootOutsideRender(root, wakeable, pingedLanes) {
++  // [distribush patch] A thenable whose then() calls back synchronously (a React Flight chunk
++  // that has data but isn't initialized yet) pings while this render is still running. If the
++  // render then ends as RootSuspendedWithDelay, pingSuspendedRoot ignores the ping and
++  // markRootSuspended clears it, so the transition (e.g. a server action result) never commits.
++  // Deliver such pings after the render instead. See patches/README.md.
++  0 !== (executionContext & 2)
++    ? queueMicrotask(function () {
++        pingSuspendedRoot(root, wakeable, pingedLanes);
++      })
++    : pingSuspendedRoot(root, wakeable, pingedLanes);
++}
+ function pingSuspendedRoot(root, wakeable, pingedLanes) {
+   var pingCache = root.pingCache;
+   null !== pingCache && pingCache.delete(wakeable);
+diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.development.js b/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.development.js
+index ba87af29890227eeff25a3eb7ce8b3d604822227..8a196fc24ae02dfe80692a92e586a3f334a427ef 100644
+--- a/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.development.js
++++ b/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.development.js
+@@ -20655,10 +20655,22 @@
+       threadIDs.has(lanes) ||
+         ((workInProgressRootDidAttachPingListener = !0),
+         threadIDs.add(lanes),
+-        (pingCache = pingSuspendedRoot.bind(null, root, wakeable, lanes)),
++        (pingCache = pingSuspendedRootOutsideRender.bind(null, root, wakeable, lanes)),
+         isDevToolsPresent && restorePendingUpdaters(root, lanes),
+         wakeable.then(pingCache, pingCache));
+     }
++    function pingSuspendedRootOutsideRender(root, wakeable, pingedLanes) {
++      // [distribush patch] A thenable whose then() calls back synchronously (a React Flight chunk
++      // that has data but isn't initialized yet) pings while this render is still running. If the
++      // render then ends as RootSuspendedWithDelay, pingSuspendedRoot ignores the ping and
++      // markRootSuspended clears it, so the transition (e.g. a server action result) never commits.
++      // Deliver such pings after the render instead. See patches/README.md.
++      0 !== (executionContext & 2)
++        ? queueMicrotask(function () {
++            pingSuspendedRoot(root, wakeable, pingedLanes);
++          })
++        : pingSuspendedRoot(root, wakeable, pingedLanes);
++    }
+     function pingSuspendedRoot(root, wakeable, pingedLanes) {
+       var pingCache = root.pingCache;
+       null !== pingCache && pingCache.delete(wakeable);
+diff --git a/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.profiling.js b/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.profiling.js
+index 8c82c27064dcd3538105e677d375b8f43ff70bc7..f323a2337191ebecb3080c878413658b15109069 100644
+--- a/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.profiling.js
++++ b/dist/compiled/react-dom-experimental/cjs/react-dom-profiling.profiling.js
+@@ -15704,10 +15704,22 @@ function attachPingListener(root, wakeable, lanes) {
+   threadIDs.has(lanes) ||
+     ((workInProgressRootDidAttachPingListener = !0),
+     threadIDs.add(lanes),
+-    (pingCache = pingSuspendedRoot.bind(null, root, wakeable, lanes)),
++    (pingCache = pingSuspendedRootOutsideRender.bind(null, root, wakeable, lanes)),
+     isDevToolsPresent && restorePendingUpdaters(root, lanes),
+     wakeable.then(pingCache, pingCache));
+ }
++function pingSuspendedRootOutsideRender(root, wakeable, pingedLanes) {
++  // [distribush patch] A thenable whose then() calls back synchronously (a React Flight chunk
++  // that has data but isn't initialized yet) pings while this render is still running. If the
++  // render then ends as RootSuspendedWithDelay, pingSuspendedRoot ignores the ping and
++  // markRootSuspended clears it, so the transition (e.g. a server action result) never commits.
++  // Deliver such pings after the render instead. See patches/README.md.
++  0 !== (executionContext & 2)
++    ? queueMicrotask(function () {
++        pingSuspendedRoot(root, wakeable, pingedLanes);
++      })
++    : pingSuspendedRoot(root, wakeable, pingedLanes);
++}
+ function pingSuspendedRoot(root, wakeable, pingedLanes) {
+   var pingCache = root.pingCache;
+   null !== pingCache && pingCache.delete(wakeable);
